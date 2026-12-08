@@ -1,6 +1,6 @@
 import { getBranches } from "@/lib/cases";
 import BranchChooser from "./BranchChooser";
-import { isCallCentreBranch } from "@/lib/sources";
+import { getCallCentreBranch, isCallCentreBranch } from "@/lib/sources";
 import { serverLang } from "@/lib/lang";
 
 export const dynamic = "force-dynamic";
@@ -16,11 +16,12 @@ export const metadata = {
  * would have taken them.
  */
 export default async function StartPage() {
-  // Patients pick the branch they visited; the call centre is offered on
-  // that branch's form instead of being listed as a place to have visited.
-  const branches = (await getBranches()).filter((b) => b.is_active && !isCallCentreBranch(b.code));
+  // The call centre is offered first, on its own, then the branches.
+  const [all, cc] = await Promise.all([getBranches(), getCallCentreBranch()]);
+  const branches = all.filter((b) => b.is_active && !isCallCentreBranch(b.code));
   return (
     <BranchChooser
+      callCentre={cc ? { code: cc.code, name_en: cc.name_en, name_ar: cc.name_ar } : null}
       initialLang={serverLang()}
       branches={branches.map((b) => ({
         code: b.code,

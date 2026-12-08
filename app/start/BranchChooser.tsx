@@ -11,6 +11,10 @@ const LANG_KEY = "lsc_lang";
 
 const copy = {
   en: {
+    who: "Who would you like to reach?",
+    whoHint: "Send your complaint or suggestion to our call centre, or to the branch you visited.",
+    ccSub: "Our central patient care team",
+    orBranch: "Or the branch you visited",
     pick: "Which branch did you visit?",
     hint: "Choose your branch and we will take you to the right form.",
     search: "Search for your branch",
@@ -18,6 +22,10 @@ const copy = {
     go: "Continue",
   },
   ar: {
+    who: "إلى من تودّون التوجّه؟",
+    whoHint: "أرسلوا شكواكم أو اقتراحكم إلى مركز الاتصال، أو إلى الفرع الذي قمتم بزيارته.",
+    ccSub: "فريق رعاية المرضى المركزي",
+    orBranch: "أو الفرع الذي قمتم بزيارته",
     pick: "أي فرع قمتم بزيارته؟",
     hint: "اختاروا الفرع وسننتقل بكم إلى النموذج المناسب.",
     search: "ابحثوا عن الفرع",
@@ -29,9 +37,11 @@ const copy = {
 export default function BranchChooser({
   branches,
   initialLang,
+  callCentre = null,
 }: {
   branches: B[];
   initialLang: Lang;
+  callCentre?: B | null;
 }) {
   // Server-rendered in this language, so the branch list is visible at once.
   const [lang, setLang] = useState<Lang>(initialLang);
@@ -93,8 +103,36 @@ export default function BranchChooser({
       </header>
 
       <main className="mx-auto max-w-lg px-5 pb-16 pt-7">
-        <h2 className="text-base text-slate-900">{C.pick}</h2>
-        <p className="mt-1 text-sm text-slate-500">{C.hint}</p>
+        {callCentre ? (
+          <>
+            <h2 className="text-base text-slate-900">{C.who}</h2>
+            <p className="mt-1 text-sm text-slate-500">{C.whoHint}</p>
+            <a
+              href={`/f/${callCentre.code}`}
+              className="mt-4 flex min-h-[76px] items-center gap-4 rounded-2xl border border-clinic-600 bg-clinic-50 p-4
+                         transition-colors hover:bg-clinic-100"
+            >
+              <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-clinic-600 text-lg text-ink">
+                ☎
+              </span>
+              <span className="flex-1">
+                <span className="block text-base text-slate-900">{rtl ? callCentre.name_ar : callCentre.name_en}</span>
+                <span className="block text-xs text-slate-500">{C.ccSub}</span>
+              </span>
+              <span aria-hidden className="text-clinic-600">{rtl ? "‹" : "›"}</span>
+            </a>
+            <div className="mt-7 flex items-center gap-3">
+              <span className="h-px flex-1 bg-slate-200" aria-hidden />
+              <h3 className="text-sm text-slate-600">{C.orBranch}</h3>
+              <span className="h-px flex-1 bg-slate-200" aria-hidden />
+            </div>
+          </>
+        ) : (
+          <>
+            <h2 className="text-base text-slate-900">{C.pick}</h2>
+            <p className="mt-1 text-sm text-slate-500">{C.hint}</p>
+          </>
+        )}
 
         {branches.length > 6 ? (
           <input
