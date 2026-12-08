@@ -112,8 +112,9 @@ export default function EmailSettings({ smtp, branches }: Props) {
       <div className="mt-6 border-t border-slate-200 pt-4">
         <h3 className="text-xs uppercase tracking-label text-slate-500">Where each branch is reached</h3>
         <p className="mt-1.5 text-sm text-slate-600">
-          A branch with no address here still sees its cases when staff sign in — it just will
-          not be emailed about them.
+          Add several addresses separated by commas — everyone listed receives the branch&rsquo;s
+          complaints. A branch with no address here still sees its cases when staff sign in; it
+          just will not be emailed about them.
         </p>
         <div className="mt-3 space-y-2">
           {branches.map((b) => (
@@ -124,8 +125,9 @@ export default function EmailSettings({ smtp, branches }: Props) {
                 <span className="tabular text-xs text-clinic-600">{b.code}</span>
                 {b.name}
               </div>
-              <input name="email" type="email" className="field py-2 text-sm"
-                     defaultValue={b.email} placeholder="branch@clinic.ae" />
+              <input name="email" type="text" inputMode="email" className="field py-2 text-sm"
+                     defaultValue={b.email} placeholder="manager@clinic.ae, supervisor@clinic.ae"
+                     autoCapitalize="none" spellCheck={false} />
               <button className="btn btn-ghost py-2 text-xs" disabled={pending} aria-busy={pending}>Save</button>
             </form>
           ))}

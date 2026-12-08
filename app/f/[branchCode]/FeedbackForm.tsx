@@ -9,6 +9,31 @@ import type { Category, ContactMethod, Lang, PreferredTime } from "@/lib/types";
 
 type BranchChip = { code: string; name_en: string; name_ar: string };
 type LocChip = { code: string; label_en: string; label_ar: string } | null;
+type Handler = "branch" | "call_center";
+
+/** The first question, when the call centre is offered as well as the branch. */
+const HANDLER_TEXT = {
+  en: {
+    title: "Who should handle your request?",
+    sub: "Choose who you would like to follow it up with you.",
+    branchTitle: (b: string) => `${b} team`,
+    branchSub: "The branch you visited",
+    ccTitle: "Call centre",
+    ccSub: "Our central patient care team, separate from the branch",
+    handledBy: "Handled by",
+    change: "Change",
+  },
+  ar: {
+    title: "من تفضّل أن يتابع طلبك؟",
+    sub: "اختر الجهة التي تريد أن تتواصل معك بخصوصه.",
+    branchTitle: (b: string) => `فريق ${b}`,
+    branchSub: "الفرع الذي قمت بزيارته",
+    ccTitle: "مركز الاتصال",
+    ccSub: "فريق رعاية المرضى المركزي، مستقل عن الفرع",
+    handledBy: "تتم المتابعة من",
+    change: "تغيير",
+  },
+} as const;
 
 const MAX_SECONDS = 60;
 const LANG_KEY = "lsc_lang";
@@ -17,10 +42,12 @@ export default function FeedbackForm({
   branch,
   location,
   initialLang,
+  callCentre = null,
 }: {
   branch: BranchChip;
   location: LocChip;
   initialLang: Lang;
+  callCentre?: { name_en: string; name_ar: string } | null;
 }) {
   // Rendered on the server in this language, so the form is on screen before
   // any JavaScript runs. It used to wait for the browser to read a saved
@@ -33,6 +60,8 @@ export default function FeedbackForm({
   const [reference, setReference] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
+  // Without a call centre to offer, the branch handles it and nothing is asked.
+  const [handler, setHandler] = useState<Handler | null>(callCentre ? null : "branch");
   const [category, setCategory] = useState<Category | null>(null);
   const [description, setDescription] = useState("");
   const [name, setName] = useState("");
@@ -42,6 +71,7 @@ export default function FeedbackForm({
 
   const voice = useVoiceRecorder();
   const L = useMemo(() => t(lang), [lang]);
+  const H = HANDLER_TEXT[lang];
   const rtl = lang === "ar";
 
   // An older visit may have saved a choice only in localStorage, before the
@@ -116,6 +146,7 @@ export default function FeedbackForm({
           contactMethod,
           preferredTime,
           voice: voicePayload,
+          handler: handler ?? "branch",
           website: (document.getElementById("lsc-website") as HTMLInputElement | null)?.value ?? "",
         }),
       });
@@ -211,8 +242,47 @@ export default function FeedbackForm({
             <span className="opacity-60">{L.location}</span> {locName}
           </span>
         ) : null}
+        {callCentre && handler ? (
+          <button
+            type="button"
+            className="chip hover:ring-clinic-600"
+            onClick={() => { setHandler(null); setError(null); }}
+          >
+            <span className="opacity-60">{H.handledBy}</span>
+            {handler === "call_center" ? H.ccTitle : H.branchTitle(branchName)}
+            <span className="underline underline-offset-2">{H.change}</span>
+          </button>
+        ) : null}
       </div>
 
+      {handler === null ? (
+        <section className="mt-2">
+          <h2 className="text-base font-semibold text-slate-900">{H.title}</h2>
+          <p className="mt-1 text-sm text-slate-500">{H.sub}</p>
+          <div className="mt-4 grid gap-3">
+            {([
+              { v: "branch" as const, title: H.branchTitle(branchName), sub: H.branchSub },
+              { v: "call_center" as const, title: H.ccTitle, sub: H.ccSub },
+            ]).map((o) => (
+              <button
+                key={o.v}
+                type="button"
+                onClick={() => { setHandler(o.v); setError(null); }}
+                className="flex min-h-[76px] items-center gap-4 rounded-2xl border border-slate-200 bg-slate-100 p-4 text-start transition-colors hover:border-clinic-600 hover:bg-clinic-50"
+              >
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-clinic-50 text-lg text-clinic-700 ring-1 ring-clinic-300">
+                  {o.v === "branch" ? "⌂" : "☎"}
+                </span>
+                <span>
+                  <span className="block text-sm font-medium text-slate-900">{o.title}</span>
+                  <span className="mt-0.5 block text-xs text-slate-500">{o.sub}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : (
+      <>
       <Stepper step={step} L={L} />
 
       {step === 0 ? (
@@ -401,13 +471,15 @@ export default function FeedbackForm({
       ) : null}
 
       <div className="mt-6 flex gap-3 pb-10">
-        {step > 0 ? (
+        {step > 0 || callCentre ? (
           <button
             type="button"
             className="btn btn-ghost px-6 py-4"
             onClick={() => {
               setError(null);
-              setStep(step - 1);
+              // From the first step, back returns to "who should handle it".
+              if (step === 0) setHandler(null);
+              else setStep(step - 1);
             }}
           >
             {L.back}
@@ -429,6 +501,8 @@ export default function FeedbackForm({
           </button>
         )}
       </div>
+      </>
+      )}
     </Shell>
   );
 }

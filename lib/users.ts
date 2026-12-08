@@ -2,6 +2,7 @@ import { cache } from "react";
 import { db } from "./supabase";
 import { hashPassword, passwordVersion, verifyPassword } from "./password";
 import { getBranches } from "./cases";
+import { isCallCentreBranch } from "./sources";
 
 /**
  * One login per branch, each seeing only its own cases, alongside the single
@@ -124,9 +125,12 @@ export async function generateBranchLogins(
     if (opts.only && b.code !== opts.only) continue;
     if (store[b.code] && !opts.reset && !opts.only) continue;
 
-    const password = generatePassword(b.name_en);
+    // The call centre branch's login belongs to its manager, and must not
+    // collide with the "callcenter" login the agents already use.
+    const loginName = isCallCentreBranch(b.code) ? "Call Center Manager" : b.name_en;
+    const password = generatePassword(loginName);
     store[b.code] = {
-      username: usernameForBranch(b.name_en),
+      username: usernameForBranch(loginName),
       hash: hashPassword(password),
       branchId: b.id,
       branchCode: b.code,

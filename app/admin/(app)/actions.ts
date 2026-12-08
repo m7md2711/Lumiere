@@ -24,7 +24,7 @@ import { audit } from "@/lib/audit";
 import { createApiKey, revokeApiKey } from "@/lib/apikeys";
 import { clearFollowUp, setFollowUp } from "@/lib/followup";
 import { clinicDayStart } from "@/lib/time";
-import { getSmtp, saveSmtp, setBranchEmail, writeJson, type SmtpSettings } from "@/lib/settings";
+import { addressList, getSmtp, saveSmtp, setBranchEmail, writeJson, type SmtpSettings } from "@/lib/settings";
 import {
   CALLCENTER_CODE, INTAKE_KEY, MANAGER_CODE, ensureInternalLocations, type IntakeCodes,
 } from "@/lib/sources";
@@ -670,9 +670,10 @@ export async function saveBranchEmail(formData: FormData): Promise<ActionResult>
   const code = String(formData.get("code") ?? "").trim();
   const email = String(formData.get("email") ?? "").trim();
   if (!code) return { ok: false, error: "Missing branch." };
-  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-    return { ok: false, error: "That does not look like an email address." };
-  }
+  const list = addressList(email);
+  const bad = list.find((a) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a));
+  if (bad) return { ok: false, error: `"${bad}" does not look like an email address.` };
+  if (list.length > 10) return { ok: false, error: "Use at most 10 addresses per branch." };
 
   await setBranchEmail(code, email);
   revalidatePath("/admin/settings");

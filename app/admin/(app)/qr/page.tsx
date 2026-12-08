@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getBranches, getLocations } from "@/lib/cases";
 import { formUrl, qrDataUrl } from "@/lib/qr";
-import { INTERNAL_CODES } from "@/lib/sources";
+import { INTERNAL_CODES, isCallCentreBranch } from "@/lib/sources";
 import QrGrid from "./QrGrid";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,9 @@ export default async function QrPage({
   searchParams: { branch?: string };
 }) {
   await requireAdminPage();
-  const branches = await getBranches();
+  // The call centre has no desks to put a poster on: patients reach it by
+  // choosing it on any branch's form.
+  const branches = (await getBranches()).filter((b) => !isCallCentreBranch(b.code));
   const selected =
     branches.find((b) => b.code === searchParams.branch) ?? branches[0] ?? null;
 

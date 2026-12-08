@@ -2,6 +2,7 @@ import { getBranchByCode, getLocations } from "@/lib/cases";
 import { LogoMark } from "@/components/Logo";
 import FeedbackForm from "./FeedbackForm";
 import { serverLang } from "@/lib/lang";
+import { getCallCentreBranch, isCallCentreBranch } from "@/lib/sources";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,12 @@ export default async function PatientFormPage({
     );
   }
 
-  const locations = await getLocations(branch.id);
+  const [locations, callCentre] = await Promise.all([
+    getLocations(branch.id),
+    // Patients at a branch may send their complaint to the call centre
+    // instead; not offered on the call centre's own form.
+    isCallCentreBranch(branch.code) ? Promise.resolve(null) : getCallCentreBranch(),
+  ]);
   const loc = searchParams.loc
     ? locations.find((l) => l.code.toUpperCase() === searchParams.loc!.toUpperCase()) ?? null
     : null;
@@ -45,6 +51,7 @@ export default async function PatientFormPage({
       location={
         loc ? { code: loc.code, label_en: loc.label_en, label_ar: loc.label_ar } : null
       }
+      callCentre={callCentre ? { name_en: callCentre.name_en, name_ar: callCentre.name_ar } : null}
     />
   );
 }

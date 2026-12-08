@@ -58,7 +58,8 @@ export async function recipientsFor(branchCode: string | null): Promise<{
   const emails = await getBranchEmails();
   return {
     admin: addressList(s.adminEmail),
-    branch: branchCode && emails[branchCode] ? [emails[branchCode]] : [],
+    // Several people can receive a branch's complaints.
+    branch: branchCode && emails[branchCode] ? addressList(emails[branchCode]) : [],
     // Management watches reminders; they are not copied on routine traffic.
     management: addressList(s.ccEmails),
   };

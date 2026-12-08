@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { createCase } from "@/lib/cases";
+import { createCase, getBranchByCode } from "@/lib/cases";
 import { clientIp, sharedHit, submitAllowedForIp, submitAllowedForMobile } from "@/lib/ratelimit";
+import { getCallCentreBranch, isCallCentreBranch } from "@/lib/sources";
 import { CATEGORIES } from "@/lib/types";
 import type { Category, ContactMethod, Lang, PreferredTime } from "@/lib/types";
 
@@ -65,10 +66,26 @@ export async function POST(req: Request) {
   const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T =>
     allowed.includes(v as T) ? (v as T) : fallback;
 
+  // The patient chose the call centre over the branch they are at: the case
+  // goes to the call centre branch and remembers where it came from.
+  const scannedBranch = String(body.branchCode ?? "");
+  const scannedLocation = body.locationCode ? String(body.locationCode) : null;
+  let branchCode = scannedBranch;
+  let locationCode = scannedLocation;
+  let routedFrom: { branchCode: string; locationCode: string | null } | null = null;
+  if (body.handler === "call_center" && !isCallCentreBranch(scannedBranch)) {
+    const [cc, scanned] = await Promise.all([getCallCentreBranch(), getBranchByCode(scannedBranch)]);
+    if (!cc || !scanned?.is_active) return NextResponse.json({ error: "INVALID_BRANCH" }, { status: 400 });
+    branchCode = cc.code;
+    locationCode = null;
+    routedFrom = { branchCode: scannedBranch, locationCode: scannedLocation };
+  }
+
   try {
     const { ref } = await createCase({
-      branchCode: String(body.branchCode ?? ""),
-      locationCode: body.locationCode ? String(body.locationCode) : null,
+      branchCode,
+      locationCode,
+      routedFrom,
       category: category as Category,
       description: body.description ? String(body.description).slice(0, 4000) : null,
       patientName: String(body.patientName ?? "").slice(0, 120),

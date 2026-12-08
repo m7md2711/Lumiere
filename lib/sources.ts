@@ -118,3 +118,41 @@ export function intakeLinkFor(channel: Channel, code: string): string {
   const q = code ? `?k=${encodeURIComponent(code)}` : "";
   return `${b}/intake/${channel}${q}`;
 }
+
+// ------------------------------------------------------ call centre branch
+
+/**
+ * The call centre also handles complaints as a branch of its own: patients
+ * at any branch can choose to send their complaint to it instead of to the
+ * branch they visited, and its manager signs in like a branch and sees only
+ * its cases. It is an ordinary row in `branches` under a reserved code, so
+ * every list, dashboard and email setting already understands it.
+ */
+export const CALLCENTRE_BRANCH_CODE = "CC";
+export const CALLCENTRE_BRANCH = { name_en: "Call Center", name_ar: "مركز الاتصال" };
+
+export function isCallCentreBranch(code: string | null | undefined): boolean {
+  return (code ?? "").toUpperCase() === CALLCENTRE_BRANCH_CODE;
+}
+
+/** The call centre branch, if it exists and is active. Read from the cached list. */
+export async function getCallCentreBranch() {
+  return (await getBranches()).find((b) => isCallCentreBranch(b.code) && b.is_active) ?? null;
+}
+
+/**
+ * Creates the call centre branch the first time an admin page asks for it.
+ * Checks the cached list first, so normally this is no work at all. Returns
+ * true when it wrote something and the branch cache needs refreshing.
+ */
+export async function ensureCallCentreBranch(): Promise<boolean> {
+  const existing = (await getBranches()).find((b) => isCallCentreBranch(b.code));
+  if (existing) return false;
+  const { error } = await db()
+    .from("branches")
+    .upsert(
+      { code: CALLCENTRE_BRANCH_CODE, ...CALLCENTRE_BRANCH, is_active: true },
+      { onConflict: "code", ignoreDuplicates: true }
+    );
+  return !error;
+}

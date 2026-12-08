@@ -72,7 +72,7 @@ export function redactSmtp(s: SmtpSettings) {
 
 export const BRANCH_EMAIL_KEY = "branch_emails";
 
-/** branch code -> the address that receives that branch's case mail. */
+/** branch code -> the addresses that receive that branch's case mail, comma-separated. */
 export type BranchEmails = Record<string, string>;
 
 /** Splits a comma-separated field into addresses, dropping the empties. */
@@ -86,7 +86,8 @@ export const getBranchEmails = cache(async function getBranchEmails(): Promise<B
 
 export async function setBranchEmail(code: string, email: string): Promise<void> {
   const all = await getBranchEmails();
-  if (email) all[code] = email;
+  const list = addressList(email);
+  if (list.length) all[code] = list.join(", ");
   else delete all[code];
   await writeJson(BRANCH_EMAIL_KEY, all);
 }

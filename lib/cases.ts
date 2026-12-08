@@ -295,6 +295,12 @@ export type NewCaseInput = {
   contactMethod: ContactMethod;
   preferredTime: PreferredTime;
   voice?: { base64: string; mime: string } | null;
+  /**
+   * Set when a patient at one branch chose to send the complaint to the call
+   * centre: the case belongs to the call centre branch, and the timeline
+   * records where the patient actually was.
+   */
+  routedFrom?: { branchCode: string; locationCode?: string | null } | null;
 };
 
 export async function createCase(input: NewCaseInput): Promise<{ ref: string; id: string }> {
@@ -374,11 +380,17 @@ export async function createCase(input: NewCaseInput): Promise<{ ref: string; id
   if (error) throw error;
 
   const row = inserted as { id: string; ref: string };
-  await addEvent(
-    row.id,
-    "created",
-    `Case created from ${branch.name_en}${input.locationCode ? ` · ${input.locationCode}` : ""} and assigned to ${branch.name_en}.`
-  );
+  let origin = `${branch.name_en}${input.locationCode ? ` · ${input.locationCode}` : ""}`;
+  let routing = "";
+  if (input.routedFrom) {
+    const from = await getBranchByCode(input.routedFrom.branchCode);
+    const loc = input.routedFrom.locationCode && from
+      ? (await getLocations(from.id)).find((l) => l.code === input.routedFrom!.locationCode!.toUpperCase())
+      : null;
+    origin = `${from?.name_en ?? input.routedFrom.branchCode}${loc ? ` · ${loc.label_en}` : ""}`;
+    routing = " The patient chose to send it to the call centre rather than the branch.";
+  }
+  await addEvent(row.id, "created", `Case created from ${origin} and assigned to ${branch.name_en}.${routing}`);
 
   // Fire and forget: a mail server being slow must not hold up a patient.
   void (async () => {
