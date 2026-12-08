@@ -3,9 +3,7 @@ import { cookies } from "next/headers";
 import { SESSION_COOKIE, currentSession, sessionCookieOptions } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { navCounts } from "@/lib/nav-counts";
-import { BRANCHES_TAG } from "@/lib/cases";
 import { ensureCallCentreBranch, isCallCentreBranch } from "@/lib/sources";
-import { revalidateTag } from "next/cache";
 import NavProgress from "@/components/NavProgress";
 import Shell from "./Shell";
 
@@ -31,13 +29,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   // The call centre branch is created the first time the admin opens any page
   // after it was introduced; after that this is a lookup in the cached list.
-  if (session.role === "admin" && (await ensureCallCentreBranch().catch(() => false))) {
-    try {
-      revalidateTag(BRANCHES_TAG);
-    } catch {
-      /* the cached list refreshes within five minutes anyway */
-    }
-  }
+  if (session.role === "admin") await ensureCallCentreBranch();
 
   const counts = await navCounts();
   const collapsed = cookies().get("lsc_sb")?.value === "1";

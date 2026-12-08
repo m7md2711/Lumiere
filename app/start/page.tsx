@@ -1,6 +1,6 @@
 import { getBranches } from "@/lib/cases";
 import BranchChooser from "./BranchChooser";
-import { getCallCentreBranch, isCallCentreBranch } from "@/lib/sources";
+import { ensureCallCentreBranch, isCallCentreBranch } from "@/lib/sources";
 import { serverLang } from "@/lib/lang";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export const metadata = {
  */
 export default async function StartPage() {
   // The call centre is offered first, on its own, then the branches.
-  const [all, cc] = await Promise.all([getBranches(), getCallCentreBranch()]);
+  const [all, cc] = await Promise.all([getBranches(), ensureCallCentreBranch()]);
   const branches = all.filter((b) => b.is_active && !isCallCentreBranch(b.code));
   return (
     <BranchChooser

@@ -2,7 +2,7 @@ import { getBranchByCode, getLocations } from "@/lib/cases";
 import { LogoMark } from "@/components/Logo";
 import FeedbackForm from "./FeedbackForm";
 import { serverLang } from "@/lib/lang";
-import { getCallCentreBranch, isCallCentreBranch } from "@/lib/sources";
+import { ensureCallCentreBranch, isCallCentreBranch } from "@/lib/sources";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +13,11 @@ export default async function PatientFormPage({
   params: { branchCode: string };
   searchParams: { loc?: string };
 }) {
-  const branch = await getBranchByCode(params.branchCode).catch(() => null);
+  // The call centre's own form also works on the very first visit, before
+  // the cached branch list has caught up with its creation.
+  const branch = isCallCentreBranch(params.branchCode)
+    ? await ensureCallCentreBranch()
+    : await getBranchByCode(params.branchCode).catch(() => null);
 
   if (!branch || !branch.is_active) {
     return (
@@ -34,7 +38,7 @@ export default async function PatientFormPage({
     getLocations(branch.id),
     // Patients at a branch may send their complaint to the call centre
     // instead; not offered on the call centre's own form.
-    isCallCentreBranch(branch.code) ? Promise.resolve(null) : getCallCentreBranch(),
+    isCallCentreBranch(branch.code) ? Promise.resolve(null) : ensureCallCentreBranch(),
   ]);
   const loc = searchParams.loc
     ? locations.find((l) => l.code.toUpperCase() === searchParams.loc!.toUpperCase()) ?? null

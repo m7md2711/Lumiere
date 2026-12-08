@@ -1,5 +1,7 @@
 import { db } from "./supabase";
-import { getBranches, getLocations } from "./cases";
+import { revalidateTag } from "next/cache";
+import { BRANCHES_TAG, getBranches, getLocations } from "./cases";
+import type { Branch } from "./types";
 
 /**
  * Where a case came in. A patient scanning the QR at reception is one route;
@@ -140,19 +142,71 @@ export async function getCallCentreBranch() {
   return (await getBranches()).find((b) => isCallCentreBranch(b.code) && b.is_active) ?? null;
 }
 
+const CC_SETUP_KEY = "callcentre_branch_setup";
+let setupSettled = false;
+let lastSetupAttempt = 0;
+
 /**
- * Creates the call centre branch the first time an admin page asks for it.
- * Checks the cached list first, so normally this is no work at all. Returns
- * true when it wrote something and the branch cache needs refreshing.
+ * Makes sure the call centre branch exists and is switched on — once. An
+ * older inactive "CC" row is switched back on and renamed; otherwise the row
+ * is created. A flag in app_settings records that this has been done, so if
+ * the admin later deactivates the branch on purpose, it stays off.
+ *
+ * Normally free: the cached branch list already has it. Returns the branch
+ * when it is active, for pages that want to show it in this same request.
  */
-export async function ensureCallCentreBranch(): Promise<boolean> {
-  const existing = (await getBranches()).find((b) => isCallCentreBranch(b.code));
-  if (existing) return false;
-  const { error } = await db()
-    .from("branches")
-    .upsert(
-      { code: CALLCENTRE_BRANCH_CODE, ...CALLCENTRE_BRANCH, is_active: true },
-      { onConflict: "code", ignoreDuplicates: true }
-    );
-  return !error;
+export async function ensureCallCentreBranch(): Promise<Branch | null> {
+  const branches = await getBranches();
+  const existing = branches.find((b) => isCallCentreBranch(b.code)) ?? null;
+  if (existing?.is_active) return existing;
+  if (setupSettled) return null;
+  // At most one attempt per instance every few minutes, so a busy public
+  // page can never turn into a stream of writes.
+  if (Date.now() - lastSetupAttempt < 5 * 60_000) return null;
+  lastSetupAttempt = Date.now();
+
+  try {
+    const { data: flag } = await db().from("app_settings").select("value").eq("key", CC_SETUP_KEY).maybeSingle();
+    if (flag) {
+      setupSettled = true;
+      return null;
+    }
+
+    const { data: row } = await db().from("branches").select("*").eq("code", CALLCENTRE_BRANCH_CODE).maybeSingle();
+    let branch: Branch | null = null;
+    if (row) {
+      const { data, error } = await db()
+        .from("branches")
+        .update({ ...CALLCENTRE_BRANCH, is_active: true })
+        .eq("code", CALLCENTRE_BRANCH_CODE)
+        .select("*")
+        .single();
+      if (error) throw error;
+      branch = data as Branch;
+    } else {
+      const { data, error } = await db()
+        .from("branches")
+        .insert({ code: CALLCENTRE_BRANCH_CODE, ...CALLCENTRE_BRANCH, is_active: true })
+        .select("*")
+        .single();
+      if (error) throw error;
+      branch = data as Branch;
+    }
+
+    await db().from("app_settings").upsert({
+      key: CC_SETUP_KEY,
+      value: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    setupSettled = true;
+    try {
+      revalidateTag(BRANCHES_TAG);
+    } catch {
+      /* the cached list refreshes within five minutes anyway */
+    }
+    return branch;
+  } catch (e) {
+    console.error("call centre branch setup failed:", e instanceof Error ? e.message : e);
+    return null;
+  }
 }

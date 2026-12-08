@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createCase, getBranchByCode } from "@/lib/cases";
 import { clientIp, sharedHit, submitAllowedForIp, submitAllowedForMobile } from "@/lib/ratelimit";
-import { getCallCentreBranch, isCallCentreBranch } from "@/lib/sources";
+import { ensureCallCentreBranch, isCallCentreBranch } from "@/lib/sources";
 import { CATEGORIES } from "@/lib/types";
 import type { Category, ContactMethod, Lang, PreferredTime } from "@/lib/types";
 
@@ -74,7 +74,7 @@ export async function POST(req: Request) {
   let locationCode = scannedLocation;
   let routedFrom: { branchCode: string; locationCode: string | null } | null = null;
   if (body.handler === "call_center" && !isCallCentreBranch(scannedBranch)) {
-    const [cc, scanned] = await Promise.all([getCallCentreBranch(), getBranchByCode(scannedBranch)]);
+    const [cc, scanned] = await Promise.all([ensureCallCentreBranch(), getBranchByCode(scannedBranch)]);
     if (!cc || !scanned?.is_active) return NextResponse.json({ error: "INVALID_BRANCH" }, { status: 400 });
     branchCode = cc.code;
     locationCode = null;
