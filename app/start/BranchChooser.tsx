@@ -11,7 +11,7 @@ const LANG_KEY = "lsc_lang";
 
 const copy = {
   en: {
-    who: "What is your complaint about?",
+    who: "What is your complaint or suggestion about?",
     whoHint: "Choose our call centre, or the branch you visited.",
     ccSub: "Booking, phone calls, WhatsApp or messages",
     orBranch: "Or a branch you visited",
@@ -22,7 +22,7 @@ const copy = {
     go: "Continue",
   },
   ar: {
-    who: "بخصوص ماذا شكواكم؟",
+    who: "بخصوص ماذا شكواكم أو اقتراحكم؟",
     whoHint: "اختاروا مركز الاتصال، أو الفرع الذي قمتم بزيارته.",
     ccSub: "الحجز أو المكالمات أو واتساب أو الرسائل",
     orBranch: "أو الفرع الذي قمتم بزيارته",
