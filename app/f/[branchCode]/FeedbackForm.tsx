@@ -18,7 +18,7 @@ type Handler = "branch" | "call_center";
  */
 const HANDLER_TEXT = {
   en: {
-    title: "What is your complaint or suggestion about?",
+    title: "What is your suggestion or complaint about?",
     sub: "Tell us whether it concerns the branch or our call centre.",
     branchTitle: (b: string) => `The branch — ${b}`,
     branchSub: "Your visit, treatment, staff or the clinic itself",
@@ -28,7 +28,7 @@ const HANDLER_TEXT = {
     change: "Change",
   },
   ar: {
-    title: "بخصوص ماذا شكواك أو اقتراحك؟",
+    title: "بخصوص ماذا اقتراحك أو شكواك؟",
     sub: "أخبرنا هل تتعلق بالفرع أم بمركز الاتصال.",
     branchTitle: (b: string) => `الفرع — ${b}`,
     branchSub: "زيارتك أو العلاج أو الموظفين أو العيادة نفسها",

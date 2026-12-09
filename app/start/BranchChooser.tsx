@@ -11,10 +11,10 @@ const LANG_KEY = "lsc_lang";
 
 const copy = {
   en: {
-    who: "What is your complaint or suggestion about?",
-    whoHint: "Choose our call centre, or the branch you visited.",
+    who: "What is your suggestion or complaint about?",
+    whoHint: "Choose the branch you visited, or our call centre.",
     ccSub: "Booking, phone calls, WhatsApp or messages",
-    orBranch: "Or a branch you visited",
+    orCallCentre: "Or our call centre",
     pick: "Which branch did you visit?",
     hint: "Choose your branch and we will take you to the right form.",
     search: "Search for your branch",
@@ -22,10 +22,10 @@ const copy = {
     go: "Continue",
   },
   ar: {
-    who: "بخصوص ماذا شكواكم أو اقتراحكم؟",
-    whoHint: "اختاروا مركز الاتصال، أو الفرع الذي قمتم بزيارته.",
+    who: "بخصوص ماذا اقتراحكم أو شكواكم؟",
+    whoHint: "اختاروا الفرع الذي قمتم بزيارته، أو مركز الاتصال.",
     ccSub: "الحجز أو المكالمات أو واتساب أو الرسائل",
-    orBranch: "أو الفرع الذي قمتم بزيارته",
+    orCallCentre: "أو مركز الاتصال",
     pick: "أي فرع قمتم بزيارته؟",
     hint: "اختاروا الفرع وسننتقل بكم إلى النموذج المناسب.",
     search: "ابحثوا عن الفرع",
@@ -103,36 +103,8 @@ export default function BranchChooser({
       </header>
 
       <main className="mx-auto max-w-lg px-5 pb-16 pt-7">
-        {callCentre ? (
-          <>
-            <h2 className="text-base text-slate-900">{C.who}</h2>
-            <p className="mt-1 text-sm text-slate-500">{C.whoHint}</p>
-            <a
-              href={`/f/${callCentre.code}`}
-              className="mt-4 flex min-h-[76px] items-center gap-4 rounded-2xl border border-clinic-600 bg-clinic-50 p-4
-                         transition-colors hover:bg-clinic-100"
-            >
-              <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-clinic-600 text-lg text-ink">
-                ☎
-              </span>
-              <span className="flex-1">
-                <span className="block text-base text-slate-900">{rtl ? callCentre.name_ar : callCentre.name_en}</span>
-                <span className="block text-xs text-slate-500">{C.ccSub}</span>
-              </span>
-              <span aria-hidden className="text-clinic-600">{rtl ? "‹" : "›"}</span>
-            </a>
-            <div className="mt-7 flex items-center gap-3">
-              <span className="h-px flex-1 bg-slate-200" aria-hidden />
-              <h3 className="text-sm text-slate-600">{C.orBranch}</h3>
-              <span className="h-px flex-1 bg-slate-200" aria-hidden />
-            </div>
-          </>
-        ) : (
-          <>
-            <h2 className="text-base text-slate-900">{C.pick}</h2>
-            <p className="mt-1 text-sm text-slate-500">{C.hint}</p>
-          </>
-        )}
+        <h2 className="text-base text-slate-900">{callCentre ? C.who : C.pick}</h2>
+        <p className="mt-1 text-sm text-slate-500">{callCentre ? C.whoHint : C.hint}</p>
 
         {branches.length > 6 ? (
           <input
@@ -168,6 +140,31 @@ export default function BranchChooser({
             <p className="py-8 text-center text-sm text-slate-500">{C.none}</p>
           ) : null}
         </div>
+
+        {/* The call centre comes last, after every branch. */}
+        {callCentre ? (
+          <>
+            <div className="mt-7 flex items-center gap-3">
+              <span className="h-px flex-1 bg-slate-200" aria-hidden />
+              <h3 className="text-sm text-slate-600">{C.orCallCentre}</h3>
+              <span className="h-px flex-1 bg-slate-200" aria-hidden />
+            </div>
+            <a
+              href={`/f/${callCentre.code}`}
+              className="mt-4 flex min-h-[76px] items-center gap-4 rounded-2xl border border-clinic-600 bg-clinic-50 p-4
+                         transition-colors hover:bg-clinic-100"
+            >
+              <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-clinic-600 text-lg text-ink">
+                ☎
+              </span>
+              <span className="flex-1">
+                <span className="block text-base text-slate-900">{rtl ? callCentre.name_ar : callCentre.name_en}</span>
+                <span className="block text-xs text-slate-500">{C.ccSub}</span>
+              </span>
+              <span aria-hidden className="text-clinic-600">{rtl ? "‹" : "›"}</span>
+            </a>
+          </>
+        ) : null}
 
         <p className="mt-8 text-center text-xs leading-relaxed text-slate-500">{L.privacy}</p>
       </main>
