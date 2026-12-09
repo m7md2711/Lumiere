@@ -296,7 +296,7 @@ export type NewCaseInput = {
   preferredTime: PreferredTime;
   voice?: { base64: string; mime: string } | null;
   /**
-   * Set when a patient at one branch chose to send the complaint to the call
+   * Set when a patient at one branch says the complaint is about the call
    * centre: the case belongs to the call centre branch, and the timeline
    * records where the patient actually was.
    */
@@ -388,7 +388,7 @@ export async function createCase(input: NewCaseInput): Promise<{ ref: string; id
       ? (await getLocations(from.id)).find((l) => l.code === input.routedFrom!.locationCode!.toUpperCase())
       : null;
     origin = `${from?.name_en ?? input.routedFrom.branchCode}${loc ? ` · ${loc.label_en}` : ""}`;
-    routing = " The patient chose to send it to the call centre rather than the branch.";
+    routing = " The complaint is about the call centre, not the branch.";
   }
   await addEvent(row.id, "created", `Case created from ${origin} and assigned to ${branch.name_en}.${routing}`);
 

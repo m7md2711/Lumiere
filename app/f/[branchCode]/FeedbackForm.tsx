@@ -11,26 +11,30 @@ type BranchChip = { code: string; name_en: string; name_ar: string };
 type LocChip = { code: string; label_en: string; label_ar: string } | null;
 type Handler = "branch" | "call_center";
 
-/** The first question, when the call centre is offered as well as the branch. */
+/**
+ * The first question, when the call centre is offered as well as the branch:
+ * what the complaint is about. One about the call centre goes to the call
+ * centre's manager; one about the branch goes to the branch.
+ */
 const HANDLER_TEXT = {
   en: {
-    title: "Who should handle your request?",
-    sub: "Choose who you would like to follow it up with you.",
-    branchTitle: (b: string) => `${b} team`,
-    branchSub: "The branch you visited",
-    ccTitle: "Call centre",
-    ccSub: "Our central patient care team, separate from the branch",
-    handledBy: "Handled by",
+    title: "What is your complaint about?",
+    sub: "Tell us whether it concerns the branch or our call centre.",
+    branchTitle: (b: string) => `The branch — ${b}`,
+    branchSub: "Your visit, treatment, staff or the clinic itself",
+    ccTitle: "The call centre",
+    ccSub: "Booking, phone calls, WhatsApp or messages with our call centre",
+    handledBy: "About",
     change: "Change",
   },
   ar: {
-    title: "من تفضّل أن يتابع طلبك؟",
-    sub: "اختر الجهة التي تريد أن تتواصل معك بخصوصه.",
-    branchTitle: (b: string) => `فريق ${b}`,
-    branchSub: "الفرع الذي قمت بزيارته",
+    title: "بخصوص ماذا شكواك؟",
+    sub: "أخبرنا هل تتعلق بالفرع أم بمركز الاتصال.",
+    branchTitle: (b: string) => `الفرع — ${b}`,
+    branchSub: "زيارتك أو العلاج أو الموظفين أو العيادة نفسها",
     ccTitle: "مركز الاتصال",
-    ccSub: "فريق رعاية المرضى المركزي، مستقل عن الفرع",
-    handledBy: "تتم المتابعة من",
+    ccSub: "الحجز أو المكالمات أو واتساب أو الرسائل مع مركز الاتصال",
+    handledBy: "بخصوص",
     change: "تغيير",
   },
 } as const;

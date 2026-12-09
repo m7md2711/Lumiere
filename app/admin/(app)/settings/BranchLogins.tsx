@@ -28,7 +28,7 @@ export default function BranchLogins({ existing }: { existing: Existing[] }) {
         centre has one login of its own: it can raise a complaint against any branch, and
         follows the ones it raised. The Call Center branch&rsquo;s login belongs to the call
         centre manager (username <span className="tabular">callcentermanager</span>): it sees
-        the complaints patients chose to send to the call centre. None of these reaches
+        the complaints patients made about the call centre. None of these reaches
         branches, QR codes, settings or archiving.
       </p>
 

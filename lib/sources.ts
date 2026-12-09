@@ -124,9 +124,9 @@ export function intakeLinkFor(channel: Channel, code: string): string {
 // ------------------------------------------------------ call centre branch
 
 /**
- * The call centre also handles complaints as a branch of its own: patients
- * at any branch can choose to send their complaint to it instead of to the
- * branch they visited, and its manager signs in like a branch and sees only
+ * The call centre is also a branch of its own for complaints about it:
+ * patients at any branch can say their complaint is about the call centre
+ * rather than the branch, and its manager signs in like a branch and sees only
  * its cases. It is an ordinary row in `branches` under a reserved code, so
  * every list, dashboard and email setting already understands it.
  */

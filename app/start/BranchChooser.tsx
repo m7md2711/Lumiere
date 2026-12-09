@@ -11,10 +11,10 @@ const LANG_KEY = "lsc_lang";
 
 const copy = {
   en: {
-    who: "Who would you like to reach?",
-    whoHint: "Send your complaint or suggestion to our call centre, or to the branch you visited.",
-    ccSub: "Our central patient care team",
-    orBranch: "Or the branch you visited",
+    who: "What is your complaint about?",
+    whoHint: "Choose our call centre, or the branch you visited.",
+    ccSub: "Booking, phone calls, WhatsApp or messages",
+    orBranch: "Or a branch you visited",
     pick: "Which branch did you visit?",
     hint: "Choose your branch and we will take you to the right form.",
     search: "Search for your branch",
@@ -22,9 +22,9 @@ const copy = {
     go: "Continue",
   },
   ar: {
-    who: "إلى من تودّون التوجّه؟",
-    whoHint: "أرسلوا شكواكم أو اقتراحكم إلى مركز الاتصال، أو إلى الفرع الذي قمتم بزيارته.",
-    ccSub: "فريق رعاية المرضى المركزي",
+    who: "بخصوص ماذا شكواكم؟",
+    whoHint: "اختاروا مركز الاتصال، أو الفرع الذي قمتم بزيارته.",
+    ccSub: "الحجز أو المكالمات أو واتساب أو الرسائل",
     orBranch: "أو الفرع الذي قمتم بزيارته",
     pick: "أي فرع قمتم بزيارته؟",
     hint: "اختاروا الفرع وسننتقل بكم إلى النموذج المناسب.",
