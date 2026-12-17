@@ -3,7 +3,7 @@ import { currentSession } from "@/lib/auth";
 import { getBranches } from "@/lib/cases";
 import { db } from "@/lib/supabase";
 import { computeSummary, TARGET_CLOSE_HOURS, TARGET_RESPONSE_HOURS, type Kpi } from "@/lib/metrics";
-import { serviceDetailsFor, tally } from "@/lib/service-detail";
+import { serviceTallies } from "@/lib/service-detail";
 import { SERVICE_CONCERN } from "@/lib/types";
 import AppLink from "@/components/AppLink";
 import { Delta, Donut, Meter, NumberRoll, Rings, ScoreGauge, Sparkline } from "@/components/viz";
@@ -58,8 +58,8 @@ export default async function DashboardPage({
 
   const concernQuery = db()
     .from("cases")
-    .select("id")
-    .in("category", [SERVICE_CONCERN, "treatment", "medical"])
+    .select("id, category")
+    .in("category", [SERVICE_CONCERN, "treatment", "medical", "other"])
     .gte("created_at", new Date(Date.now() - days * 86_400_000).toISOString());
   const [summary, branches, concernRes] = await Promise.all([
     computeSummary({ branchId, days }),
@@ -67,10 +67,9 @@ export default async function DashboardPage({
     branchId ? concernQuery.eq("branch_id", branchId) : concernQuery,
   ]);
 
-  const concernIds = ((concernRes.data ?? []) as { id: string }[]).map((r) => r.id);
-  const details = concernIds.length ? await serviceDetailsFor(concernIds) : {};
-  const byMachine = tally(concernIds.map((id) => details[id]?.device ?? "")).slice(0, 5);
-  const byEmployee = tally(concernIds.map((id) => details[id]?.employee ?? "")).slice(0, 5);
+  const { count: serviceCases, byEmployee, byService, byMachine } = await serviceTallies(
+    (concernRes.data ?? []) as { id: string; category: string }[], 5
+  );
 
   // Admin and view-only accounts both see every branch.
   const isAdmin = s.role === "admin" || s.role === "viewer";
@@ -313,14 +312,14 @@ export default async function DashboardPage({
       ) : null}
 
       {/* --------------------------------------- concerns after a service */}
-      {concernIds.length > 0 ? (
+      {serviceCases > 0 ? (
         <section className="card rise p-5" style={{ "--i": 12 } as Style}>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <div className="text-xs uppercase tracking-label text-slate-500">Concerns after a service</div>
-            <span className="text-xs text-slate-500">{concernIds.length} in {days} days · where they cluster</span>
+            <div className="text-xs uppercase tracking-label text-slate-500">Who, which service and which machine</div>
+            <span className="text-xs text-slate-500">{serviceCases} in {days} days · where they cluster</span>
           </div>
-          <div className="mt-4 grid gap-6 sm:grid-cols-2">
-            {[{ title: "By machine", data: byMachine }, { title: "By employee", data: byEmployee }].map((block) => (
+          <div className="mt-4 grid gap-6 sm:grid-cols-3">
+            {[{ title: "By employee", data: byEmployee }, { title: "By service", data: byService }, { title: "By machine", data: byMachine }].map((block) => (
               <div key={block.title}>
                 <h3 className="mb-2.5 text-xs text-slate-600">{block.title}</h3>
                 <ul className="space-y-2">

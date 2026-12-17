@@ -12,11 +12,15 @@ function link(id: string): string {
   return b ? button(`${b}/admin/cases/${id}`, "Open the case") : "";
 }
 
-function facts(c: CaseWithBranch, repeat?: number): string {
+type Named = { employee: string; service: string } | null;
+
+function facts(c: CaseWithBranch, repeat?: number, named?: Named): string {
   return table(
     row("Reference", esc(c.ref)) +
       row("Branch", esc(c.branches?.name_en ?? "—")) +
       row("Topic", esc(categoryLabel(c.category, "en"))) +
+      (named?.employee ? row("Employee", esc(named.employee)) : "") +
+      (named?.service ? row("Service", esc(named.service)) : "") +
       row("Status", esc(statusLabel(c.status))) +
       row("Patient", esc(c.patient_name)) +
       row("Mobile", esc(c.mobile)) +
@@ -28,7 +32,7 @@ function facts(c: CaseWithBranch, repeat?: number): string {
 }
 
 /** A patient has written in. Goes to the branch and the administrator. */
-export async function notifyNewCase(c: CaseWithBranch, repeat?: number): Promise<void> {
+export async function notifyNewCase(c: CaseWithBranch, repeat?: number, named?: Named): Promise<void> {
   const to = await recipientsFor(c.branches?.code ?? null);
   const all = [...to.branch, ...to.admin];
   if (all.length === 0) return;
@@ -42,7 +46,7 @@ export async function notifyNewCase(c: CaseWithBranch, repeat?: number): Promise
        ${urgent ? "This is a medical concern and is marked high priority. " : ""}
        The branch has 24 hours to respond before it is reported as overdue.
      </p>
-     ${facts(c, repeat)}
+     ${facts(c, repeat, named)}
      ${c.description ? `<p style="margin:0 0 10px;padding:12px;background:#101010;border-left:2px solid #8a7340;color:#e3dccb">${esc(c.description)}</p>` : ""}
      ${c.voice_url ? `<p style="color:#8a7340;font-size:12px">A voice note is attached to this case.</p>` : ""}
      ${link(c.id)}`

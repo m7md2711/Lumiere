@@ -96,6 +96,9 @@ export async function POST(req: Request) {
         body.preferredTime, ["morning", "afternoon", "evening"], "morning"
       ),
       voice,
+      service: {
+        employee: String(body.employee ?? ""), service: String(body.service ?? ""), recordedBy: "patient",
+      },
     });
     return NextResponse.json({ ref });
   } catch (e) {

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { LogoMark } from "@/components/Logo";
 import { categoryLabel } from "@/lib/i18n";
-import { CATEGORIES } from "@/lib/types";
+import { CATEGORIES, asksServiceDetail } from "@/lib/types";
 import { categoryIconMap } from "@/components/Icons";
 import type { Category, ContactMethod, Lang, PreferredTime } from "@/lib/types";
 import type { Channel } from "@/lib/sources";
@@ -19,6 +19,8 @@ export default function IntakeForm({ channel, accessCode, meta, branches }: Prop
   const [branch, setBranch] = useState(branches[0]?.code ?? "");
   const [category, setCategory] = useState<Category | null>(null);
   const [description, setDescription] = useState("");
+  const [employee, setEmployee] = useState("");
+  const [service, setService] = useState("");
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const [lang, setLang] = useState<Lang>("en");
@@ -55,6 +57,8 @@ export default function IntakeForm({ channel, accessCode, meta, branches }: Prop
           branchCode: branch,
           category,
           description: description.trim(),
+          employee: asksServiceDetail(category) ? employee.trim() : "",
+          service: asksServiceDetail(category) ? service.trim() : "",
           patientName: name.trim(),
           mobile,
           preferredLang: lang,
@@ -77,6 +81,8 @@ export default function IntakeForm({ channel, accessCode, meta, branches }: Prop
     setRef(null);
     setCategory(null);
     setDescription("");
+    setEmployee("");
+    setService("");
     setName("");
     setMobile("");
     setError(null);
@@ -142,6 +148,26 @@ export default function IntakeForm({ channel, accessCode, meta, branches }: Prop
             })}
           </div>
         </div>
+
+        {category && asksServiceDetail(category) ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="label" htmlFor="employee">Employee name — optional</label>
+              <input
+                id="employee" className="field" maxLength={120} autoComplete="off"
+                value={employee} onChange={(e) => setEmployee(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="service">Service — optional</label>
+              <input
+                id="service" className="field" maxLength={120} autoComplete="off"
+                placeholder="For example laser, facial, filler"
+                value={service} onChange={(e) => setService(e.target.value)}
+              />
+            </div>
+          </div>
+        ) : null}
 
         <div>
           <label className="label" htmlFor="desc">What the patient told you</label>

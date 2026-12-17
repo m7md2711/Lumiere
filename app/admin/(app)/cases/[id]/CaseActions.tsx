@@ -7,6 +7,7 @@ import {
   escalate, logContact, markRefundProcessed, sendCaseReminder, type ActionResult,
 } from "../../actions";
 import { statusLabel } from "@/lib/i18n";
+import { ServiceFields } from "@/components/ServiceFields";
 import EvidenceUploader from "@/components/EvidenceUploader";
 import { BRANCH_STATUSES, EVIDENCE_PROMPT_STATUSES, NOTE_REQUIRED_STATUSES, PRIORITIES, STATUSES } from "@/lib/types";
 import type { Priority, Status } from "@/lib/types";
@@ -25,7 +26,7 @@ const tabs: { id: Tab; label: string }[] = [
 
 export default function CaseActions({
   id, status, priority, refundStatus, contactMethod, isAdmin, hasEvidence,
-  isServiceConcern, service, related,
+  asksService, isServiceConcern, service, related,
 }: {
   id: string;
   status: Status;
@@ -34,8 +35,11 @@ export default function CaseActions({
   contactMethod: string;
   isAdmin: boolean;
   hasEvidence: boolean;
+  /** Offer the employee and service fields at all. */
+  asksService: boolean;
+  /** Ask for the machine as well. */
   isServiceConcern: boolean;
-  service: { employee: string; device: string } | null;
+  service: { employee: string; service: string; device: string } | null;
   related: { id: string; ref: string; status: string; created_at: string }[];
 }) {
   const visibleTabs = isAdmin ? tabs : tabs.filter((x) => x.id !== "close" && x.id !== "remind");
@@ -120,34 +124,8 @@ export default function CaseActions({
             </div>
 
 
-            {isServiceConcern ? (
-              <div className="rounded-xl border border-slate-300 bg-slate-200/60 p-3">
-                <div className="mb-2 text-xs uppercase tracking-label text-slate-500">
-                  Who and what was involved — optional
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="label" htmlFor="employee">Employee</label>
-                    <input
-                      id="employee" name="employee" className="field py-2.5 text-sm"
-                      defaultValue={service?.employee ?? ""} autoComplete="off"
-                      placeholder="Who performed the service"
-                    />
-                  </div>
-                  <div>
-                    <label className="label" htmlFor="device">Machine or device</label>
-                    <input
-                      id="device" name="device" className="field py-2.5 text-sm"
-                      defaultValue={service?.device ?? ""} autoComplete="off"
-                      placeholder="Which machine was used"
-                    />
-                  </div>
-                </div>
-                <p className="mt-2 text-xs text-slate-500">
-                  Leave blank if you are not sure. Recorded only to spot a machine or a
-                  colleague that keeps coming up.
-                </p>
-              </div>
+            {asksService ? (
+              <ServiceFields values={service} withMachine={isServiceConcern} idPrefix="status-" />
             ) : null}
 
             {EVIDENCE_PROMPT_STATUSES.includes(nextStatus) ? (
@@ -362,35 +340,9 @@ export default function CaseActions({
             </div>
           ) : null}
 
-          {isServiceConcern ? (
-            <div className="rounded-xl border border-slate-300 bg-slate-200/60 p-3">
-              <div className="mb-2 text-xs uppercase tracking-label text-slate-500">
-                Who and what was involved — optional
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="label" htmlFor="employee">Employee</label>
-                  <input
-                    id="employee" name="employee" className="field py-2.5 text-sm"
-                    defaultValue={service?.employee ?? ""} autoComplete="off"
-                    placeholder="Who performed the service"
-                  />
-                </div>
-                <div>
-                  <label className="label" htmlFor="device">Machine or device</label>
-                  <input
-                    id="device" name="device" className="field py-2.5 text-sm"
-                    defaultValue={service?.device ?? ""} autoComplete="off"
-                    placeholder="Which machine was used"
-                  />
-                </div>
-              </div>
-              <p className="mt-2 text-xs text-slate-500">
-                Leave blank if you are not sure. Recorded only to spot a machine or a
-                colleague that keeps coming up.
-              </p>
-            </div>
-          ) : null}
+          {asksService ? (
+              <ServiceFields values={service} withMachine={isServiceConcern} idPrefix="close-" />
+            ) : null}
 
 
           {related.length > 0 ? (

@@ -30,7 +30,7 @@ const endpoints = [
   },
   {
     path: "/api/v1/cases/{ref}",
-    what: "One case in full: record, timeline, follow-up, signed forms (links valid for an hour), employee and machine, and the patient's other open cases.",
+    what: "One case in full: record, timeline, follow-up, signed forms (links valid for an hour), employee, service and machine, and the patient's other open cases.",
     query: [],
   },
   { path: "/api/v1/branches", what: "Branches and their QR points.", query: [] },

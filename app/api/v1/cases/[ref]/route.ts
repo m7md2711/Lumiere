@@ -44,7 +44,7 @@ export async function GET(req: Request, { params }: { params: { ref: string } })
         : null,
     // Links last one hour; fetch the case again for fresh ones.
     signedForms: files.map((f, i) => ({ name: f.name, size: f.size, type: f.type, addedAt: f.at, url: links[i] })),
-    serviceDetail: service ? { employee: service.employee || null, machine: service.device || null } : null,
+    serviceDetail: service ? { employee: service.employee || null, service: service.service || null, machine: service.device || null } : null,
     patientCaseCount: repeat,
     otherOpenCases: related.map((r) => ({ ref: r.ref, status: r.status, createdAt: r.created_at })),
   });

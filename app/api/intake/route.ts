@@ -76,6 +76,10 @@ export async function POST(req: Request) {
         body.preferredTime, ["morning", "afternoon", "evening"], "morning"
       ),
       voice: null,
+      service: {
+        employee: String(body.employee ?? ""), service: String(body.service ?? ""),
+        recordedBy: takenBy || channelMeta[channel].en,
+      },
     });
 
     await addEvent(

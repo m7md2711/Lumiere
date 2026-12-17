@@ -6,7 +6,7 @@ import { getEvidenceFiles, signedUrlFor } from "@/lib/evidence";
 import EvidenceUploader from "@/components/EvidenceUploader";
 import RemoveEvidenceButton from "@/components/RemoveEvidenceButton";
 import { getServiceDetail } from "@/lib/service-detail";
-import { SERVICE_CONCERN, normalizeCategory } from "@/lib/types";
+import { SERVICE_CONCERN, asksServiceDetail, normalizeCategory } from "@/lib/types";
 import { currentSession } from "@/lib/auth";
 import { markOpened } from "../../actions";
 import { getCaseScoped } from "@/lib/scope";
@@ -111,6 +111,7 @@ export default async function CaseDetail({ params }: { params: { id: string } })
           ) : null}
           {c.satisfaction ? <Field label="Satisfaction" value={`${c.satisfaction} / 5`} /> : null}
           {service?.employee ? <Field label="Employee" value={service.employee} /> : null}
+          {service?.service ? <Field label="Service" value={service.service} /> : null}
           {service?.device ? <Field label="Machine" value={service.device} /> : null}
         </dl>
       </section>
@@ -194,10 +195,10 @@ export default async function CaseDetail({ params }: { params: { id: string } })
             You are signed in with a view-only account — this case can be read and exported,
             not changed.
           </p>
-          {service && (service.employee || service.device) ? (
+          {service && (service.employee || service.service || service.device) ? (
             <p className="text-sm text-slate-700">
               <span className="label mb-0 inline">Service · </span>
-              {[service.employee, service.device].filter(Boolean).join(" · ")}
+              {[service.employee, service.service, service.device].filter(Boolean).join(" · ")}
             </p>
           ) : null}
         </section>
@@ -210,8 +211,9 @@ export default async function CaseDetail({ params }: { params: { id: string } })
         contactMethod={c.contact_method}
         isAdmin={Boolean(isAdmin)}
         hasEvidence={evidence.length > 0}
+        asksService={asksServiceDetail(c.category)}
         isServiceConcern={isServiceConcern}
-        service={service ? { employee: service.employee, device: service.device } : null}
+        service={service ? { employee: service.employee, service: service.service, device: service.device } : null}
         related={related.map((r) => ({ id: r.id, ref: r.ref, status: r.status, created_at: r.created_at }))}
       />
       )}

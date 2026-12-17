@@ -7,7 +7,8 @@ import { normalizeMobile, toWhatsApp } from "./phone";
 
 export { normalizeMobile, toWhatsApp };
 import { notifyNewCase } from "./notify";
-import { FIRST_RESPONSE_HOURS, SERVICE_CONCERN, normalizeCategory } from "./types";
+import { aboutAService, setServiceDetail } from "./service-detail";
+import { FIRST_RESPONSE_HOURS, SERVICE_CONCERN, asksServiceDetail } from "./types";
 import type {
   Branch, Case, CaseEvent, CaseWithBranch, Category, ContactMethod,
   EventType, Lang, PreferredTime, Priority, QrLocation, Status,
@@ -295,6 +296,8 @@ export type NewCaseInput = {
   contactMethod: ContactMethod;
   preferredTime: PreferredTime;
   voice?: { base64: string; mime: string } | null;
+  /** Who and which service, when the topic asks for it. Both optional. */
+  service?: { employee: string; service: string; recordedBy: string } | null;
   /**
    * Set when a patient at one branch says the complaint is about the call
    * centre: the case belongs to the call centre branch, and the timeline
@@ -390,14 +393,31 @@ export async function createCase(input: NewCaseInput): Promise<{ ref: string; id
     origin = `${from?.name_en ?? input.routedFrom.branchCode}${loc ? ` · ${loc.label_en}` : ""}`;
     routing = " The complaint is about the call centre, not the branch.";
   }
-  await addEvent(row.id, "created", `Case created from ${origin} and assigned to ${branch.name_en}.${routing}`);
+
+  // Kept in the timeline too, so what was first said survives a later correction.
+  const employee = (input.service?.employee ?? "").trim().slice(0, 120);
+  const service = (input.service?.service ?? "").trim().slice(0, 120);
+  let named = "";
+  if (asksServiceDetail(input.category) && (employee || service)) {
+    named = ` Named in the complaint: ${[
+      employee ? `employee ${employee}` : "", service ? `service ${service}` : "",
+    ].filter(Boolean).join(", ")}.`;
+    // The case already exists; losing this must not make the patient resend.
+    await setServiceDetail(row.id, {
+      employee, service, device: "", recordedBy: input.service?.recordedBy ?? "patient",
+    }).catch((e) => console.error("service detail not saved", e));
+  }
+  await addEvent(
+    row.id, "created",
+    `Case created from ${origin} and assigned to ${branch.name_en}.${routing}${named}`
+  );
 
   // Fire and forget: a mail server being slow must not hold up a patient.
   void (async () => {
     const full = await getCase(row.id);
     if (!full) return;
     const repeat = await repeatCountFor(mobile);
-    await notifyNewCase(full, repeat);
+    await notifyNewCase(full, repeat, named ? { employee, service } : null);
   })().catch(() => {});
 
   return { ref: row.ref, id: row.id };
@@ -407,14 +427,14 @@ export async function createCase(input: NewCaseInput): Promise<{ ref: string; id
 
 export function casesToCsv(
   rows: CaseWithBranch[],
-  service: Record<string, { employee: string; device: string }> = {}
+  service: Record<string, { employee: string; service: string; device: string }> = {}
 ): string {
   const head = [
     "Reference", "Created (GST)", "Branch", "Location", "Category", "Priority", "Status",
     "Assigned to", "SLA due (GST)", "Overdue", "Patient", "Mobile", "Language", "Contact method",
     "Preferred time", "Description", "Voice note", "Resolution note", "Closure reason",
     "Refund amount", "Refund status", "Satisfaction", "Closed at (GST)",
-    "Employee", "Machine",
+    "Employee", "Machine", "Service",
   ];
   const now = Date.now();
 
@@ -433,12 +453,13 @@ export function casesToCsv(
       c.description ?? "", c.voice_url ?? "", c.resolution_note ?? "", c.closure_reason ?? "",
       c.refund_amount ?? "", c.refund_status ?? "", c.satisfaction ?? "", formatForCsv(c.closed_at),
       service[c.id]?.employee ?? "", service[c.id]?.device ?? "",
+      service[c.id]?.service ?? "",
     ].map(esc).join(",")
   );
 
   // An analysis block after the rows: whoever opens this in Excel gets the
   // ranking without having to build a pivot table.
-  const concerns = rows.filter((c) => normalizeCategory(c.category) === SERVICE_CONCERN);
+  const concerns = aboutAService(rows, service);
   const rank = (pick: (id: string) => string) => {
     const counts = new Map<string, number>();
     for (const c of concerns) {
@@ -452,11 +473,13 @@ export function casesToCsv(
 
   const analysis: string[] = [];
   if (concerns.length > 0) {
-    analysis.push("", `CONCERNS AFTER SERVICE,${concerns.length}`, "");
+    analysis.push("", `CASES ABOUT A SERVICE,${concerns.length}`, "");
     analysis.push("BY MACHINE,Cases,Share");
     for (const r of rank((id) => service[id]?.device ?? "")) analysis.push(r.map(esc).join(","));
     analysis.push("", "BY EMPLOYEE,Cases,Share");
     for (const r of rank((id) => service[id]?.employee ?? "")) analysis.push(r.map(esc).join(","));
+    analysis.push("", "BY SERVICE,Cases,Share");
+    for (const r of rank((id) => service[id]?.service ?? "")) analysis.push(r.map(esc).join(","));
   }
 
   return "﻿" + [head.join(","), ...lines, ...analysis].join("\r\n");

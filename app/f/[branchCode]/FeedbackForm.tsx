@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LogoMark } from "@/components/Logo";
 import { categoryLabel, t } from "@/lib/i18n";
 import { categoryIconMap, IconMic } from "@/components/Icons";
-import { CATEGORIES } from "@/lib/types";
+import { CATEGORIES, asksServiceDetail } from "@/lib/types";
 import type { Category, ContactMethod, Lang, PreferredTime } from "@/lib/types";
 
 type BranchChip = { code: string; name_en: string; name_ar: string };
@@ -39,6 +39,24 @@ const HANDLER_TEXT = {
   },
 } as const;
 
+/** Asked for "Concern after service" and "Other". Never required. */
+const SERVICE_TEXT = {
+  en: {
+    employee: "Employee name",
+    employeeHint: "Who helped you, if you remember",
+    service: "Which service?",
+    serviceHint: "For example laser, facial, filler",
+    optional: "optional",
+  },
+  ar: {
+    employee: "اسم الموظف",
+    employeeHint: "من قام بخدمتكم، إن كنتم تتذكرون",
+    service: "ما هي الخدمة؟",
+    serviceHint: "مثل الليزر أو تنظيف البشرة أو الفيلر",
+    optional: "اختياري",
+  },
+} as const;
+
 const MAX_SECONDS = 60;
 const LANG_KEY = "lsc_lang";
 
@@ -68,6 +86,8 @@ export default function FeedbackForm({
   const [handler, setHandler] = useState<Handler | null>(callCentre ? null : "branch");
   const [category, setCategory] = useState<Category | null>(null);
   const [description, setDescription] = useState("");
+  const [employee, setEmployee] = useState("");
+  const [service, setService] = useState("");
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const [contactMethod, setContactMethod] = useState<ContactMethod>("call");
@@ -76,6 +96,8 @@ export default function FeedbackForm({
   const voice = useVoiceRecorder();
   const L = useMemo(() => t(lang), [lang]);
   const H = HANDLER_TEXT[lang];
+  const S = SERVICE_TEXT[lang];
+  const asksService = category !== null && asksServiceDetail(category);
   const rtl = lang === "ar";
 
   // An older visit may have saved a choice only in localStorage, before the
@@ -144,6 +166,8 @@ export default function FeedbackForm({
           locationCode: location?.code ?? null,
           category,
           description,
+          employee: asksService ? employee : "",
+          service: asksService ? service : "",
           patientName: name,
           mobile,
           preferredLang: lang,
@@ -168,7 +192,7 @@ export default function FeedbackForm({
     }
   }, [
     name, mobile, voice.blob, branch.code, location, category, description,
-    lang, contactMethod, preferredTime, L,
+    lang, contactMethod, preferredTime, L, handler, employee, service, asksService,
   ]);
 
 
@@ -216,6 +240,8 @@ export default function FeedbackForm({
               setReference(null);
               setCategory(null);
               setDescription("");
+              setEmployee("");
+              setService("");
               setName("");
               setMobile("");
               voice.reset();
@@ -232,10 +258,10 @@ export default function FeedbackForm({
   // ------------------------------------------------------------------- form
   return (
     <Shell rtl={rtl} lang={lang} onLang={setLang} L={L}>
-      {/* Bot trap: off-screen and skipped by keyboards and screen readers. */}
+      {/* Bot trap: clipped, never moved off-screen (that makes the Arabic page scroll sideways), and skipped by keyboards and screen readers. */}
       <input
         id="lsc-website" name="website" type="text" tabIndex={-1} autoComplete="off" aria-hidden
-        className="absolute -left-[9999px] h-px w-px opacity-0" defaultValue=""
+        className="sr-only" defaultValue=""
       />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <span className="chip">
@@ -336,6 +362,26 @@ export default function FeedbackForm({
         <section className="mt-5">
           <h2 className="text-base font-semibold text-slate-900">{L.tellUsMore}</h2>
           <p className="mt-1 text-sm text-slate-500">{L.detailsHint}</p>
+
+          {asksService ? (
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              {([
+                { id: "service", label: S.service, hint: S.serviceHint, value: service, set: setService },
+                { id: "employee", label: S.employee, hint: S.employeeHint, value: employee, set: setEmployee },
+              ]).map((f) => (
+                <div key={f.id}>
+                  <label className="label" htmlFor={f.id}>
+                    {f.label} <span className="opacity-60">({S.optional})</span>
+                  </label>
+                  <input
+                    id={f.id} className="field" maxLength={120} autoComplete="off"
+                    placeholder={f.hint} value={f.value}
+                    onChange={(e) => f.set(e.target.value)}
+                  />
+                </div>
+              ))}
+            </div>
+          ) : null}
 
           <textarea
             className="field mt-4 min-h-[140px] resize-y"

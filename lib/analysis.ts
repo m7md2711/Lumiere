@@ -1,9 +1,9 @@
 import { db } from "./supabase";
 import { getBranches } from "./cases";
 import { computeSummary, type Kpi } from "./metrics";
-import { serviceDetailsFor, tally, type Tally } from "./service-detail";
+import { serviceTallies, type Tally } from "./service-detail";
 import { categoryLabel, priorityLabel } from "./i18n";
-import { CATEGORIES, PRIORITIES, SERVICE_CONCERN, normalizeCategory } from "./types";
+import { CATEGORIES, PRIORITIES, asksServiceDetail, normalizeCategory } from "./types";
 import { clinicMonthStart } from "./time";
 
 /**
@@ -60,7 +60,9 @@ export type Analysis = {
   hours: { grid: number[][]; max: number; busiest: { day: string; band: string } | null };
   repeats: { mobile: string; name: string; cases: number; branches: string[]; last: string }[];
   byEmployee: Tally[];
+  byService: Tally[];
   byMachine: Tally[];
+  serviceCases: number;
   closure: { key: string; label: string; count: number }[];
   priorities: { key: string; label: string; count: number }[];
   totals: { received: number; closed: number };
@@ -199,12 +201,9 @@ export async function computeAnalysis(opts: { days: number; branchId?: string | 
     .slice(0, 12);
 
   // ---------------------------------------------- concerns after service
-  const concernIds = inPeriod
-    .filter((r) => normalizeCategory(r.category) === SERVICE_CONCERN)
-    .map((r) => r.id);
-  const details = concernIds.length ? await serviceDetailsFor(concernIds) : {};
-  const byEmployee = tally(concernIds.map((id) => details[id]?.employee ?? "")).slice(0, 8);
-  const byMachine = tally(concernIds.map((id) => details[id]?.device ?? "")).slice(0, 8);
+  const { count: serviceCases, byEmployee, byService, byMachine } = await serviceTallies(
+    inPeriod.filter((r) => asksServiceDetail(r.category)), 8
+  );
 
   // ------------------------------------------------- how cases end, mix
   const closedInPeriod = all.filter((r) => r.closed_at && new Date(r.closed_at) >= from);
@@ -235,7 +234,9 @@ export async function computeAnalysis(opts: { days: number; branchId?: string | 
     hours: { grid, max: hourMax, busiest },
     repeats,
     byEmployee,
+    byService,
     byMachine,
+    serviceCases,
     closure,
     priorities,
     totals: { received: inPeriod.length, closed: closedInPeriod.length },

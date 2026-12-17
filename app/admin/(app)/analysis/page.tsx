@@ -292,14 +292,14 @@ export default async function AnalysisPage({
       {/* ------------------------------------- concerns after a service */}
       <section className="card rise p-5" style={{ "--i": 9 } as Style}>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="label mb-0">Concerns after a service — who and which machine</h2>
-          <span className="text-xs text-slate-500">recorded when the branch closes the case · last {period}</span>
+          <h2 className="label mb-0">Who, which service and which machine</h2>
+          <span className="text-xs text-slate-500">{a.serviceCases} case{a.serviceCases === 1 ? "" : "s"} about a service, or naming someone under Other · last {period}</span>
         </div>
-        {a.byEmployee.length === 0 ? (
-          <p className="mt-4 text-sm italic text-slate-400">No concerns after a service in this period.</p>
+        {a.serviceCases === 0 ? (
+          <p className="mt-4 text-sm italic text-slate-400">Nothing recorded in this period.</p>
         ) : (
-          <div className="mt-4 grid gap-6 sm:grid-cols-2">
-            {[{ title: "By employee", data: a.byEmployee }, { title: "By machine", data: a.byMachine }].map((block) => (
+          <div className="mt-4 grid gap-6 sm:grid-cols-3">
+            {[{ title: "By employee", data: a.byEmployee }, { title: "By service", data: a.byService }, { title: "By machine", data: a.byMachine }].map((block) => (
               <div key={block.title}>
                 <h3 className="mb-2.5 text-xs text-slate-600">{block.title}</h3>
                 <ul className="space-y-2">

@@ -39,7 +39,7 @@ import { notifyClosed, notifyReadyForReview, notifyReminder } from "@/lib/notify
 import { currentSession } from "@/lib/auth";
 import {
   BRANCH_STATUSES, CATEGORIES, NOTE_REQUIRED_STATUSES,
-  SERVICE_CONCERN, STATUSES, normalizeCategory,
+  STATUSES, asksServiceDetail,
 } from "@/lib/types";
 import type { Category, Priority, Status } from "@/lib/types";
 
@@ -84,11 +84,12 @@ export async function changeStatus(formData: FormData): Promise<ActionResult> {
   const patch: Record<string, unknown> = { status };
 
 
-  // A concern raised after a service asks who performed it and on what, so the
-  // same technician or machine showing up repeatedly becomes visible.
-  if (normalizeCategory(existing.category) === SERVICE_CONCERN) {
+  // Who, which service and on what, so the same colleague, service or machine
+  // showing up repeatedly becomes visible.
+  if (asksServiceDetail(existing.category)) {
     await setServiceDetail(id, {
       employee: String(formData.get("employee") ?? "").trim().slice(0, 120),
+      service: String(formData.get("service") ?? "").trim().slice(0, 120),
       device: String(formData.get("device") ?? "").trim().slice(0, 120),
       recordedBy: session?.username ?? "unknown",
     });
@@ -271,9 +272,10 @@ export async function closeCase(formData: FormData): Promise<ActionResult> {
   }
 
   const existingCase = await getCase(id);
-  if (existingCase && normalizeCategory(existingCase.category) === SERVICE_CONCERN) {
+  if (existingCase && asksServiceDetail(existingCase.category)) {
     await setServiceDetail(id, {
       employee: String(formData.get("employee") ?? "").trim().slice(0, 120),
+      service: String(formData.get("service") ?? "").trim().slice(0, 120),
       device: String(formData.get("device") ?? "").trim().slice(0, 120),
       recordedBy: adminUser(),
     });
@@ -836,6 +838,10 @@ export async function logComplaint(formData: FormData): Promise<LoggedResult> {
         ? String(formData.get("preferredTime"))
         : "morning") as "morning" | "afternoon" | "evening",
       voice: null,
+      service: {
+        employee: String(formData.get("employee") ?? ""), service: String(formData.get("service") ?? ""),
+        recordedBy: session.username,
+      },
     });
 
     await addEvent(id, "note", `Raised by ${session.username} on the patient's behalf.`);

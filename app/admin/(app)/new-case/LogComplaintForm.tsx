@@ -5,7 +5,8 @@ import { Spinner } from "@/components/Spinner";
 import Link from "next/link";
 import { logComplaint } from "../actions";
 import { categoryLabel } from "@/lib/i18n";
-import { CATEGORIES } from "@/lib/types";
+import { CATEGORIES, asksServiceDetail } from "@/lib/types";
+import { ServiceFields } from "@/components/ServiceFields";
 import { categoryIconMap } from "@/components/Icons";
 import type { Category } from "@/lib/types";
 
@@ -126,6 +127,8 @@ export default function LogComplaintForm({ role, fixedBranch, branches }: Props)
             })}
           </div>
         </div>
+
+        {category && asksServiceDetail(category) ? <ServiceFields /> : null}
 
         <div>
           <label className="label" htmlFor="description">What the patient told you</label>

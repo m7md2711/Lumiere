@@ -39,6 +39,12 @@ export function normalizeCategory(c: string): Category {
 export const SERVICE_CONCERN: Category = "concern";
 export type Category = (typeof CATEGORIES)[number];
 
+/** Topics that offer the employee and service fields. */
+export function asksServiceDetail(c: string): boolean {
+  const k = normalizeCategory(c);
+  return k === SERVICE_CONCERN || k === "other";
+}
+
 export const STATUSES: Status[] = [
   "new", "opened", "under_review", "solved", "escalated", "follow_up", "closed",
 ];
