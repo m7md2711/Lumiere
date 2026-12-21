@@ -8,7 +8,7 @@ import {
 } from "@/lib/auth";
 import { assertCaseInScope } from "@/lib/scope";
 import { validateNewPassword } from "@/lib/password";
-import { BRANCHES_TAG, addEvent, createCase, getCase, relatedOpenCases, slaHoursFor } from "@/lib/cases";
+import { BRANCHES_TAG, addEvent, createCase, getBranches, getCase, relatedOpenCases, slaHoursFor } from "@/lib/cases";
 import { statusLabel } from "@/lib/i18n";
 import { formatLongDateTime } from "@/lib/time";
 import {
@@ -27,7 +27,7 @@ import { clearFollowUp, setFollowUp } from "@/lib/followup";
 import { clinicDayStart } from "@/lib/time";
 import { addressList, getSmtp, saveSmtp, setBranchEmail, writeJson, type SmtpSettings } from "@/lib/settings";
 import {
-  CALLCENTER_CODE, INTAKE_KEY, MANAGER_CODE, ensureInternalLocations, type IntakeCodes,
+  CALLCENTER_CODE, INTAKE_KEY, MANAGER_CODE, ensureInternalLocations, intakePointAt, isInternal, type IntakeCodes,
 } from "@/lib/sources";
 import { sendMail } from "@/lib/mailer";
 import {
@@ -36,7 +36,7 @@ import {
   type EvidenceFile,
 } from "@/lib/evidence";
 import { setServiceDetail } from "@/lib/service-detail";
-import { notifyClosed, notifyReadyForReview, notifyReminder } from "@/lib/notify";
+import { notifyClosed, notifyMoved, notifyReadyForReview, notifyReminder } from "@/lib/notify";
 import { currentSession } from "@/lib/auth";
 import {
   BRANCH_STATUSES, CATEGORIES, NOTE_REQUIRED_STATUSES,
@@ -150,6 +150,78 @@ export async function changePriority(formData: FormData): Promise<ActionResult> 
   if (error) return { ok: false, error: error.message };
 
   await addEvent(id, "status", `Priority set to ${priority}. SLA due ${formatLongDateTime(due)}.`);
+  refresh(id);
+  return { ok: true };
+}
+
+/**
+ * Corrects the patient's name or moves the case to the branch it is really
+ * about. The reference keeps its original branch code, because the patient has
+ * already been given it.
+ */
+export async function editCaseDetails(formData: FormData): Promise<ActionResult> {
+  await requireAdmin();
+
+  const id = String(formData.get("id") ?? "");
+  const name = String(formData.get("patient_name") ?? "").trim().slice(0, 120);
+  const branchId = String(formData.get("branch_id") ?? "");
+  if (!name) return { ok: false, error: "Enter the patient's name." };
+
+  const c = id ? await getCase(id) : null;
+  if (!c) return { ok: false, error: "That case no longer exists." };
+  const stale = { ok: false as const, error: "This case was just changed by someone else. Reload the page and try again." };
+  if (c.branch_id !== formData.get("from_branch") || c.patient_name !== formData.get("from_name")) return stale;
+
+  const renamed = name !== c.patient_name;
+  const moved = branchId !== c.branch_id;
+  if (!renamed && !moved) return { ok: true };
+
+  const patch: Record<string, unknown> = {};
+  if (renamed) patch.patient_name = name;
+
+  const from = c.branches?.name_en ?? "another branch";
+  let to = from;
+  if (moved) {
+    const branch = (await getBranches()).find((b) => b.id === branchId && b.is_active);
+    if (!branch) return { ok: false, error: "Choose an active branch." };
+    to = branch.name_en;
+    const point = await intakePointAt(branch.id, c.qr_locations?.code);
+    if (isInternal(c.qr_locations?.code) && !point) {
+      return { ok: false, error: "The case could not be moved. Try again in a moment." };
+    }
+    patch.branch_id = branch.id;
+    patch.assigned_to = branch.name_en;
+    patch.qr_location_id = point;
+    // The old branch opened it; the new one has not.
+    if (c.status === "opened") patch.status = "new";
+  }
+
+  // Matching the status too: a branch may be working on it at this moment.
+  const { data, error } = await db()
+    .from("cases").update(patch)
+    .eq("id", id).eq("branch_id", c.branch_id).eq("status", c.status)
+    .select("id");
+  if (error) return { ok: false, error: error.message };
+  if ((data ?? []).length === 0) return stale;
+
+  if (renamed) {
+    await addEvent(id, "edit", `Patient name corrected from "${c.patient_name}" to "${name}" by ${adminUser()}.`);
+  }
+  if (moved) {
+    const point = c.qr_locations ? ` (${c.qr_locations.label_en})` : "";
+    await addEvent(id, "edit", `Moved from ${from}${point} to ${to} by ${adminUser()}.`);
+  }
+  await audit("case_edited", adminUser(), {
+    branch: to,
+    detail: [c.ref, renamed ? "patient name" : "", moved ? `moved from ${from} to ${to}` : ""].filter(Boolean).join(" · "),
+  });
+
+  if (moved && c.status !== "closed") {
+    const fresh = await getCase(id);
+    if (fresh) void notifyMoved(fresh, from).catch(() => {});
+  }
+
+  revalidatePath("/admin/refunds");
   refresh(id);
   return { ok: true };
 }

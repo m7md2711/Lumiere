@@ -103,6 +103,20 @@ export async function ensureInternalLocations(): Promise<void> {
   });
 }
 
+/**
+ * The intake point a case should have at another branch. "Logged by the call
+ * centre" is true wherever the case goes — and is how the call centre keeps
+ * seeing it — but the desk whose QR was scanned belongs to the old branch only.
+ */
+export async function intakePointAt(branchId: string, code: string | null | undefined): Promise<string | null> {
+  if (!code || !isInternal(code)) return null;
+  await ensureInternalLocations();
+  const { data, error } = await db()
+    .from("qr_locations").select("id").eq("branch_id", branchId).eq("code", code).maybeSingle();
+  if (error) throw error;
+  return (data as { id: string } | null)?.id ?? null;
+}
+
 // ------------------------------------------------------------ access codes
 
 export const INTAKE_KEY = "intake_codes";

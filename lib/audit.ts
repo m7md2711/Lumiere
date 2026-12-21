@@ -23,7 +23,7 @@ export type AuditAction =
   | "signin" | "signin_failed" | "signout"
   | "export" | "password_change" | "branch_logins"
   | "archive_prepared" | "archive_deleted"
-  | "smtp_settings" | "branch_added" | "intake_codes" | "case_deleted" | "case_logged" | "follow_up_set" | "reminder_sent" | "category_merge" | "cases_merged" | "evidence_removed" | "api_key_created" | "api_key_revoked" | "keepalive" | "viewer_saved" | "viewer_removed"
+  | "smtp_settings" | "branch_added" | "intake_codes" | "case_deleted" | "case_edited" | "case_logged" | "follow_up_set" | "reminder_sent" | "category_merge" | "cases_merged" | "evidence_removed" | "api_key_created" | "api_key_revoked" | "keepalive" | "viewer_saved" | "viewer_removed"
   | "accountant_saved" | "accountant_removed" | "refund_requested" | "refund_approved" | "refund_declined" | "refund_paid" | "refund_unpaid";
 
 export type AuditEntry = {
@@ -132,6 +132,7 @@ export const actionLabels: Record<AuditAction, string> = {
   branch_added: "Added a branch",
   intake_codes: "Changed the intake links",
   case_deleted: "Deleted a case",
+  case_edited: "Corrected a case",
   case_logged: "Raised a complaint for a patient",
   follow_up_set: "Scheduled a follow-up",
   reminder_sent: "Sent a reminder",

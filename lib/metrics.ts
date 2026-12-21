@@ -117,7 +117,7 @@ export function bandFor(score: number | null): string {
 
 /** Notes written by the system at intake are not someone responding. */
 function isResponse(e: Ev): boolean {
-  if (e.type === "created" || e.type === "evidence") return false;
+  if (e.type === "created" || e.type === "evidence" || e.type === "edit") return false;
   if (e.type === "note" && /^(Raised by|Logged by)\b/.test(e.message)) return false;
   return true;
 }

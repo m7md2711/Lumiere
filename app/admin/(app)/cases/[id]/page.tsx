@@ -1,6 +1,6 @@
 import AppLink from "@/components/AppLink";
 import { notFound } from "next/navigation";
-import { getEvents, relatedOpenCases, repeatCountFor, toWhatsApp } from "@/lib/cases";
+import { getBranches, getEvents, relatedOpenCases, repeatCountFor, toWhatsApp } from "@/lib/cases";
 import RelatedCases from "@/components/RelatedCases";
 import { getEvidenceFiles, signedUrlFor } from "@/lib/evidence";
 import EvidenceUploader from "@/components/EvidenceUploader";
@@ -15,6 +15,7 @@ import { categoryLabel } from "@/lib/i18n";
 import { isOverdue } from "@/lib/types";
 import { OverduePill, PriorityPill, StatusPill, isClosed, shortDate } from "@/components/Pills";
 import CaseActions from "./CaseActions";
+import EditCase from "./EditCase";
 import DeleteCase from "./DeleteCase";
 
 export const dynamic = "force-dynamic";
@@ -27,13 +28,14 @@ export default async function CaseDetail({ params }: { params: { id: string } })
   // here. No-ops for admin and call centre, and unless the case is still `new`.
   await markOpened(c.id);
 
-  const [events, session, evidence, repeat, service, related] = await Promise.all([
+  const [events, session, evidence, repeat, service, related, branches] = await Promise.all([
     getEvents(c.id),
     currentSession(),
     getEvidenceFiles(c.id),
     repeatCountFor(c.mobile, c.id),
     getServiceDetail(c.id),
     relatedOpenCases(c.mobile, c.id),
+    getBranches(),
   ]);
   const isServiceConcern = normalizeCategory(c.category) === SERVICE_CONCERN;
 
@@ -115,6 +117,14 @@ export default async function CaseDetail({ params }: { params: { id: string } })
           {service?.service ? <Field label="Service" value={service.service} /> : null}
           {service?.device ? <Field label="Machine" value={service.device} /> : null}
         </dl>
+        {isAdmin ? (
+          <EditCase
+            id={c.id} name={c.patient_name} branchId={c.branch_id}
+            branchName={c.branches?.name_en ?? "The current branch"}
+            branches={branches.filter((b) => b.is_active).map((b) => ({ id: b.id, name: b.name_en }))}
+            closed={c.status === "closed"}
+          />
+        ) : null}
       </section>
 
       <section className="card p-5">

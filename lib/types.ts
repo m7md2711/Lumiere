@@ -14,7 +14,7 @@ export type Status =
 
 export type EventType =
   | "created" | "status" | "note" | "contact" | "escalation"
-  | "refund" | "evidence" | "closed";
+  | "refund" | "evidence" | "closed" | "edit";
 
 export const CATEGORIES = [
   "appointment", "staff", "concern",

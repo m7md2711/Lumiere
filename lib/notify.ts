@@ -53,6 +53,25 @@ export async function notifyNewCase(c: CaseWithBranch, repeat?: number, named?: 
   );
 }
 
+/** The administrator moved a case here from another branch. Goes to the new branch. */
+export async function notifyMoved(c: CaseWithBranch, from: string): Promise<void> {
+  const to = await recipientsFor(c.branches?.code ?? null);
+  if (to.branch.length === 0) return;
+
+  await sendMail(
+    to.branch,
+    `Case moved to you: ${c.ref} — ${c.branches?.name_en ?? "Lumiere"}`,
+    `<p style="margin:0 0 4px;font-size:16px;color:#c9a84c">This case is now yours</p>
+     <p style="margin:0;color:#a89364;font-size:13px">
+       The administrator moved it from ${esc(from)}. The response time still counts from when
+       the patient wrote in.
+     </p>
+     ${facts(c)}
+     ${c.description ? `<p style="margin:0 0 10px;padding:12px;background:#101010;border-left:2px solid #8a7340;color:#e3dccb">${esc(c.description)}</p>` : ""}
+     ${link(c.id)}`
+  );
+}
+
 /** The branch has solved it; the administrator must review before closing. */
 export async function notifyReadyForReview(
   c: CaseWithBranch,
