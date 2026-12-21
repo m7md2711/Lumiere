@@ -83,7 +83,7 @@ export default function Shell({
     .map((g) => ({ ...g, items: g.items.filter((i) => i.roles.includes(role)) }))
     .filter((g) => g.items.length);
 
-  const attention = role === "accountant" ? counts.refunds : role === "admin" || role === "viewer" ? counts.overdue + counts.review + counts.followDue : counts.overdue + counts.followDue;
+  const attention = role === "accountant" ? counts.refunds : role === "admin" || role === "viewer" ? counts.overdue + counts.review + counts.followDue + counts.refunds : counts.overdue + counts.followDue;
   const initials = name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase() || "LC";
 
   function toggleCollapse() {

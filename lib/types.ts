@@ -39,6 +39,20 @@ export function normalizeCategory(c: string): Category {
 export const SERVICE_CONCERN: Category = "concern";
 export type Category = (typeof CATEGORIES)[number];
 
+/**
+ * A refund's own steps, separate from the case's: a branch asks, the admin
+ * approves or declines, the accountant pays. The stored words for "approved"
+ * and "paid" are older than the steps around them.
+ */
+export type RefundStatus = "requested" | "pending" | "processed" | "declined";
+
+export const REFUND_LABEL: Record<RefundStatus, string> = {
+  requested: "Waiting for admin",
+  pending: "Approved — to pay",
+  processed: "Paid",
+  declined: "Declined",
+};
+
 /** Topics that offer the employee and service fields. */
 export function asksServiceDetail(c: string): boolean {
   const k = normalizeCategory(c);
@@ -130,7 +144,7 @@ export type Case = {
   resolution_note: string | null;
   closure_reason: string | null;
   refund_amount: number | null;
-  refund_status: "pending" | "processed" | null;
+  refund_status: RefundStatus | null;
   satisfaction: number | null;
   closed_at: string | null;
   created_at: string;

@@ -21,7 +21,7 @@ const TEXT = {
     title: "Accountant logins",
     noun: "accountant login",
     about:
-      "For the accountant. They see only the Refunds page — the patient's name and mobile, the amount, the branch and the reason — and mark each approved refund as paid. They cannot open a case, read a complaint or change anything else.",
+      "For the accountant. They see only the Refunds page — the patient's name and mobile, the amount, the branch and the reason — see whether the admin has approved it, and mark each approved refund as paid. They cannot open a case, read a complaint or change anything else.",
     none: "No accountant logins yet.",
     add: "Add an accountant, or enter an existing username to give it a new password.",
     example: "e.g. kate",

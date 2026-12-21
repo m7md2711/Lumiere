@@ -5,8 +5,9 @@ import RelatedCases from "@/components/RelatedCases";
 import { getEvidenceFiles, signedUrlFor } from "@/lib/evidence";
 import EvidenceUploader from "@/components/EvidenceUploader";
 import RemoveEvidenceButton from "@/components/RemoveEvidenceButton";
+import { refundTrail } from "@/lib/refunds";
 import { getServiceDetail } from "@/lib/service-detail";
-import { SERVICE_CONCERN, asksServiceDetail, normalizeCategory } from "@/lib/types";
+import { REFUND_LABEL, SERVICE_CONCERN, asksServiceDetail, normalizeCategory } from "@/lib/types";
 import { currentSession } from "@/lib/auth";
 import { markOpened } from "../../actions";
 import { getCaseScoped } from "@/lib/scope";
@@ -106,7 +107,7 @@ export default async function CaseDetail({ params }: { params: { id: string } })
           {c.refund_amount ? (
             <Field
               label="Refund"
-              value={`AED ${Number(c.refund_amount).toFixed(2)} · ${c.refund_status === "processed" ? "Paid" : "Approved, not paid yet"}`}
+              value={`AED ${Number(c.refund_amount).toFixed(2)} · ${c.refund_status ? REFUND_LABEL[c.refund_status] : "—"}`}
             />
           ) : null}
           {c.satisfaction ? <Field label="Satisfaction" value={`${c.satisfaction} / 5`} /> : null}
@@ -207,7 +208,11 @@ export default async function CaseDetail({ params }: { params: { id: string } })
         id={c.id}
         status={c.status}
         priority={c.priority}
-        refundStatus={c.refund_status}
+        refund={{
+          status: c.refund_status,
+          amount: c.refund_amount ? Number(c.refund_amount) : null,
+          ...refundTrail(events.filter((e) => e.type === "refund")),
+        }}
         contactMethod={c.contact_method}
         isAdmin={Boolean(isAdmin)}
         hasEvidence={evidence.length > 0}

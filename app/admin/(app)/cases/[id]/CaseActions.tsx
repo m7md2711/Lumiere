@@ -4,13 +4,13 @@ import { useState, useTransition } from "react";
 import { Spinner } from "@/components/Spinner";
 import {
   addNote, approveRefund, changePriority, changeStatus, closeCase,
-  escalate, logContact, sendCaseReminder, type ActionResult,
+  declineRefund, escalate, logContact, requestRefund, sendCaseReminder, type ActionResult,
 } from "../../actions";
 import { statusLabel } from "@/lib/i18n";
 import { ServiceFields } from "@/components/ServiceFields";
 import EvidenceUploader from "@/components/EvidenceUploader";
 import { BRANCH_STATUSES, EVIDENCE_PROMPT_STATUSES, NOTE_REQUIRED_STATUSES, PRIORITIES, STATUSES } from "@/lib/types";
-import type { Priority, Status } from "@/lib/types";
+import type { Priority, RefundStatus, Status } from "@/lib/types";
 
 type Tab = "status" | "note" | "contact" | "escalate" | "refund" | "remind" | "close";
 
@@ -25,13 +25,13 @@ const tabs: { id: Tab; label: string }[] = [
 ];
 
 export default function CaseActions({
-  id, status, priority, refundStatus, contactMethod, isAdmin, hasEvidence,
+  id, status, priority, refund, contactMethod, isAdmin, hasEvidence,
   asksService, isServiceConcern, service, related,
 }: {
   id: string;
   status: Status;
   priority: Priority;
-  refundStatus: string | null;
+  refund: { status: RefundStatus | null; amount: number | null; reason: string | null; declineReason: string | null };
   contactMethod: string;
   isAdmin: boolean;
   hasEvidence: boolean;
@@ -225,37 +225,54 @@ export default function CaseActions({
 
       {tab === "refund" ? (
         <div className="space-y-5">
-          {!isAdmin && !refundStatus ? (
-            <p className="text-sm text-slate-600">
-              Only the administrator can approve a refund. To ask for one, escalate the case
-              with the amount and the reason.
-            </p>
+          <p className="text-sm text-slate-600">
+            {refund.status === "requested" ? (isAdmin ? "This refund is waiting for your approval." : "Waiting for the administrator to approve it. You can still change the request.")
+              : refund.status === "pending" ? "Approved. The accountant marks it as paid once the money has been sent."
+              : refund.status === "processed" ? "Refund paid."
+              : refund.status === "declined" ? `Declined by the administrator${refund.declineReason ? `: ${refund.declineReason}` : "."}`
+              : isAdmin ? "Approve a refund here and it goes to the accountant to be paid."
+              : "Ask for a refund here. The administrator approves it before the accountant pays."}
+          </p>
+
+          {refund.status !== "processed" && (isAdmin || refund.status !== "pending") ? (
+            <form
+              key={`${refund.status}-${refund.amount}`}
+              onSubmit={submit(isAdmin ? approveRefund : requestRefund)} className="space-y-3"
+            >
+              <input type="hidden" name="id" value={id} />
+              <div>
+                <label className="label" htmlFor="refund-amount">Amount (AED)</label>
+                <input
+                  id="refund-amount" name="amount" type="number" step="0.01" min="0.01"
+                  className="field tabular" required placeholder="0.00" defaultValue={refund.amount ?? ""}
+                />
+              </div>
+              <div>
+                <label className="label" htmlFor="refund-reason">Reason</label>
+                <textarea
+                  id="refund-reason" name="reason" className="field min-h-[80px]" required
+                  defaultValue={refund.reason ?? ""}
+                />
+                <p className="mt-1.5 text-xs text-slate-500">The accountant can read this, so leave out medical details.</p>
+              </div>
+              <button className="btn btn-primary" disabled={pending} aria-busy={pending}>
+                {isAdmin
+                  ? refund.status === "pending" ? "Change the approved refund" : "Approve refund"
+                  : refund.status === "requested" ? "Update the request" : "Ask for this refund"}
+              </button>
+            </form>
           ) : null}
 
-          {isAdmin && refundStatus !== "processed" ? <form onSubmit={submit(approveRefund)} className="space-y-3">
-            <input type="hidden" name="id" value={id} />
-            <div>
-              <label className="label">Amount (AED)</label>
-              <input
-                name="amount" type="number" step="0.01" min="0.01"
-                className="field tabular" required placeholder="0.00"
-              />
-            </div>
-            <div>
-              <label className="label">Reason</label>
-              <textarea name="reason" className="field min-h-[80px]" required />
-            </div>
-            <button className="btn btn-primary" disabled={pending} aria-busy={pending}>{refundStatus === "pending" ? "Change the approved refund" : "Approve refund"}</button>
-          </form> : null}
-
-          {refundStatus === "pending" ? (
-            <p className="border-t border-slate-200 pt-4 text-sm text-slate-600">
-              Approved. The accountant marks it as paid once the money has been sent.
-            </p>
-          ) : refundStatus === "processed" ? (
-            <p className="border-t border-slate-100 pt-4 text-sm text-[rgb(var(--ok-fg))]">
-              Refund paid.
-            </p>
+          {isAdmin && (refund.status === "requested" || refund.status === "pending") ? (
+            <form onSubmit={submit(declineRefund)} className="space-y-3 border-t border-slate-200 pt-4">
+              <input type="hidden" name="id" value={id} />
+              <input type="hidden" name="amount" value={refund.amount ?? ""} />
+              <div>
+                <label className="label" htmlFor="refund-decline">Or decline it — why</label>
+                <input id="refund-decline" name="detail" className="field py-2.5 text-sm" maxLength={200} required autoComplete="off" />
+              </div>
+              <button className="btn btn-ghost" disabled={pending} aria-busy={pending}>Decline refund</button>
+            </form>
           ) : null}
         </div>
       ) : null}

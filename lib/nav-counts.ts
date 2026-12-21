@@ -3,7 +3,7 @@ import { db } from "./supabase";
 import { currentSession } from "./auth";
 import { followUpsFor } from "./followup";
 import { clinicDayStart } from "./time";
-import { refundsToPay } from "./refunds";
+import { countRefunds } from "./refunds";
 import { CALLCENTER_CODE } from "./sources";
 
 export type NavCounts = { open: number; followDue: number; review: number; overdue: number; refunds: number };
@@ -17,8 +17,9 @@ export const navCounts = cache(async function navCounts(): Promise<NavCounts> {
   const s = await currentSession();
   const empty = { open: 0, followDue: 0, review: 0, overdue: 0, refunds: 0 };
   if (!s) return empty;
-  if (s.role === "accountant") return { ...empty, refunds: await refundsToPay() };
-  const refundCount = s.role === "admin" || s.role === "viewer" ? refundsToPay() : Promise.resolve(0);
+  if (s.role === "accountant") return { ...empty, refunds: await countRefunds("pending") };
+  // Each sees the refunds waiting on them: the admin approves, the accountant pays.
+  const refundCount = s.role === "admin" ? countRefunds("requested") : Promise.resolve(0);
 
   let q = db()
     .from("cases")

@@ -21,7 +21,7 @@ import {
   usernameTakenElsewhere, type GeneratedLogin, type StaffKind,
 } from "@/lib/users";
 import { audit } from "@/lib/audit";
-import { refundMessages } from "@/lib/refunds";
+import { keepRefundHistory, refundMessages } from "@/lib/refunds";
 import { createApiKey, revokeApiKey } from "@/lib/apikeys";
 import { clearFollowUp, setFollowUp } from "@/lib/followup";
 import { clinicDayStart } from "@/lib/time";
@@ -42,7 +42,7 @@ import {
   BRANCH_STATUSES, CATEGORIES, NOTE_REQUIRED_STATUSES,
   STATUSES, asksServiceDetail,
 } from "@/lib/types";
-import type { Category, Priority, Status } from "@/lib/types";
+import type { Category, Priority, RefundStatus, Status } from "@/lib/types";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
@@ -204,13 +204,58 @@ export async function escalate(formData: FormData): Promise<ActionResult> {
   return { ok: true };
 }
 
+/**
+ * A branch or the call centre asks; only the administrator can say yes. Asking
+ * again replaces a request still waiting, or reopens one that was declined.
+ */
+export async function requestRefund(formData: FormData): Promise<ActionResult> {
+  const session = await requireSession();
+
+  const id = String(formData.get("id") ?? "");
+  await assertCaseInScope(id);
+  const amount = Math.round(Number(formData.get("amount")) * 100) / 100;
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!id) return { ok: false, error: "Missing case." };
+  if (!Number.isFinite(amount) || amount <= 0) return { ok: false, error: "Enter a refund amount." };
+  if (!reason) return { ok: false, error: "Refunds need a reason." };
+
+  const { data, error } = await db()
+    .from("cases")
+    .update({ refund_amount: amount, refund_status: "requested" })
+    .eq("id", id)
+    .or("refund_status.is.null,refund_status.eq.requested,refund_status.eq.declined")
+    .select("ref");
+  if (error) return { ok: false, error: error.message };
+  const moved = (data ?? []) as { ref: string }[];
+  if (moved.length === 0) return { ok: false, error: "This case's refund has already been approved." };
+
+  await addEvent(id, "refund", refundMessages.requested(amount, session.username, reason));
+  await audit("refund_requested", session.username, {
+    branch: session.role === "branch" ? session.branchName : null,
+    detail: `${moved[0].ref} · AED ${amount.toFixed(2)}`,
+  });
+  revalidatePath("/admin/refunds");
+  refresh(id);
+  return { ok: true };
+}
+
+/** Says no to a request, or calls back an approval that has not been paid. */
+export async function declineRefund(formData: FormData): Promise<ActionResult> {
+  await requireAdmin();
+  if (!String(formData.get("detail") ?? "").trim()) return { ok: false, error: "Say why it is declined." };
+  return moveRefund(formData, ["requested", "pending"], "declined", async (c, amount, detail) => {
+    await addEvent(c.id, "refund", refundMessages.declined(amount, adminUser(), detail));
+    await audit("refund_declined", adminUser(), { detail: `${c.ref} · AED ${amount.toFixed(2)}` });
+  });
+}
+
 export async function approveRefund(formData: FormData): Promise<ActionResult> {
   // Money leaves the clinic on this word alone, so it is the administrator's.
   await requireAdmin();
 
   const id = String(formData.get("id") ?? "");
   await assertCaseInScope(id);
-  const amount = Number(formData.get("amount"));
+  const amount = Math.round(Number(formData.get("amount")) * 100) / 100;
   const reason = String(formData.get("reason") ?? "").trim();
 
   if (!id) return { ok: false, error: "Missing case." };
@@ -225,13 +270,15 @@ export async function approveRefund(formData: FormData): Promise<ActionResult> {
     .update({ refund_amount: amount, refund_status: "pending" })
     .eq("id", id)
     .or("refund_status.is.null,refund_status.neq.processed")
-    .select("id");
+    .select("ref");
   if (error) return { ok: false, error: error.message };
-  if ((data ?? []).length === 0) {
+  const approved = (data ?? []) as { ref: string }[];
+  if (approved.length === 0) {
     return { ok: false, error: "This case's refund has already been paid." };
   }
 
   await addEvent(id, "refund", refundMessages.approved(amount, adminUser(), reason));
+  await audit("refund_approved", adminUser(), { detail: `${approved[0].ref} · AED ${amount.toFixed(2)}` });
   revalidatePath("/admin/refunds");
   refresh(id);
   return { ok: true };
@@ -244,7 +291,7 @@ export async function approveRefund(formData: FormData): Promise<ActionResult> {
  */
 export async function markRefundPaid(formData: FormData): Promise<ActionResult> {
   const s = await requireRefundPayer();
-  return moveRefund(formData, "pending", "processed", async (c, amount, detail) => {
+  return moveRefund(formData, ["pending"], "processed", async (c, amount, detail) => {
     await addEvent(c.id, "refund", refundMessages.paid(amount, s.username, detail));
     await audit("refund_paid", s.username, { detail: `${c.ref} · AED ${amount.toFixed(2)}` });
   });
@@ -253,7 +300,7 @@ export async function markRefundPaid(formData: FormData): Promise<ActionResult> 
 export async function markRefundUnpaid(formData: FormData): Promise<ActionResult> {
   const s = await requireRefundPayer();
   if (!String(formData.get("detail") ?? "").trim()) return { ok: false, error: "Say why it is not paid." };
-  return moveRefund(formData, "processed", "pending", async (c, amount, detail) => {
+  return moveRefund(formData, ["processed"], "pending", async (c, amount, detail) => {
     await addEvent(c.id, "refund", refundMessages.unpaid(amount, s.username, detail));
     await audit("refund_unpaid", s.username, { detail: `${c.ref} · AED ${amount.toFixed(2)}` });
   });
@@ -261,19 +308,19 @@ export async function markRefundUnpaid(formData: FormData): Promise<ActionResult
 
 async function moveRefund(
   formData: FormData,
-  from: "pending" | "processed",
-  to: "pending" | "processed",
+  from: RefundStatus[],
+  to: RefundStatus,
   record: (c: { id: string; ref: string }, amount: number, detail: string) => Promise<void>
 ): Promise<ActionResult> {
   const id = String(formData.get("id") ?? "");
   const amount = Number(formData.get("amount"));
-  const detail = String(formData.get("detail") ?? "").trim().slice(0, 120);
+  const detail = String(formData.get("detail") ?? "").trim().slice(0, 200);
   if (!id || !Number.isFinite(amount)) return { ok: false, error: "Missing refund." };
 
   const { data, error } = await db()
     .from("cases")
     .update({ refund_status: to })
-    .eq("id", id).eq("refund_status", from).eq("refund_amount", amount)
+    .eq("id", id).in("refund_status", from).eq("refund_amount", amount)
     .select("id, ref");
   if (error) return { ok: false, error: error.message };
 
@@ -531,15 +578,17 @@ export async function prepareArchive(formData: FormData): Promise<ActionResult> 
     rows = rows.filter((c) => new Date(c.created_at).getTime() <= cutoff);
   }
 
-  // Archiving deletes the case, and an unpaid refund would vanish with it.
-  const unpaid = rows.filter((c) => c.refund_status === "pending").length;
-  rows = rows.filter((c) => c.refund_status !== "pending");
+  // Archiving deletes the case, and a refund in progress would vanish with it.
+  const inProgress = (c: { refund_status: RefundStatus | null }) =>
+    c.refund_status === "pending" || c.refund_status === "requested";
+  const unpaid = rows.filter(inProgress).length;
+  rows = rows.filter((c) => !inProgress(c));
 
   if (rows.length === 0) {
     return {
       ok: false,
       error: unpaid
-        ? "Every case in that selection has a refund still to be paid, so none can be archived yet."
+        ? "Every case in that selection has a refund still in progress, so none can be archived yet."
         : "No cases match that selection.",
     };
   }
@@ -588,6 +637,15 @@ export async function confirmArchiveDelete(formData: FormData): Promise<ActionRe
   if (!pending) return { ok: false, error: "Nothing is prepared for archiving." };
   if (!pending.downloadedAt) {
     return { ok: false, error: "Download the archive first — nothing is deleted until you hold the file." };
+  }
+
+  // Checked again here: a refund may have been asked for since the download.
+  const { unfinished } = await keepRefundHistory(pending.caseIds);
+  if (unfinished.length) {
+    return {
+      ok: false,
+      error: `A refund is now in progress on ${unfinished.slice(0, 5).join(", ")}. Finish it, or cancel and prepare the archive again.`,
+    };
   }
 
   await deleteCases(pending.caseIds);
