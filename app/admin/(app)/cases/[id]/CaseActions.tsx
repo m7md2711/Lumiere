@@ -225,7 +225,14 @@ export default function CaseActions({
 
       {tab === "refund" ? (
         <div className="space-y-5">
-          {refundStatus !== "processed" ? <form onSubmit={submit(approveRefund)} className="space-y-3">
+          {!isAdmin && !refundStatus ? (
+            <p className="text-sm text-slate-600">
+              Only the administrator can approve a refund. To ask for one, escalate the case
+              with the amount and the reason.
+            </p>
+          ) : null}
+
+          {isAdmin && refundStatus !== "processed" ? <form onSubmit={submit(approveRefund)} className="space-y-3">
             <input type="hidden" name="id" value={id} />
             <div>
               <label className="label">Amount (AED)</label>

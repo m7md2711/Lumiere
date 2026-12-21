@@ -205,7 +205,8 @@ export async function escalate(formData: FormData): Promise<ActionResult> {
 }
 
 export async function approveRefund(formData: FormData): Promise<ActionResult> {
-  const session = await requireSession();
+  // Money leaves the clinic on this word alone, so it is the administrator's.
+  await requireAdmin();
 
   const id = String(formData.get("id") ?? "");
   await assertCaseInScope(id);
@@ -230,7 +231,7 @@ export async function approveRefund(formData: FormData): Promise<ActionResult> {
     return { ok: false, error: "This case's refund has already been paid." };
   }
 
-  await addEvent(id, "refund", refundMessages.approved(amount, session.username, reason));
+  await addEvent(id, "refund", refundMessages.approved(amount, adminUser(), reason));
   revalidatePath("/admin/refunds");
   refresh(id);
   return { ok: true };
