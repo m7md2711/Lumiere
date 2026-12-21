@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { Spinner } from "@/components/Spinner";
 import {
   addNote, approveRefund, changePriority, changeStatus, closeCase,
-  escalate, logContact, markRefundProcessed, sendCaseReminder, type ActionResult,
+  escalate, logContact, sendCaseReminder, type ActionResult,
 } from "../../actions";
 import { statusLabel } from "@/lib/i18n";
 import { ServiceFields } from "@/components/ServiceFields";
@@ -225,7 +225,7 @@ export default function CaseActions({
 
       {tab === "refund" ? (
         <div className="space-y-5">
-          <form onSubmit={submit(approveRefund)} className="space-y-3">
+          {refundStatus !== "processed" ? <form onSubmit={submit(approveRefund)} className="space-y-3">
             <input type="hidden" name="id" value={id} />
             <div>
               <label className="label">Amount (AED)</label>
@@ -238,20 +238,16 @@ export default function CaseActions({
               <label className="label">Reason</label>
               <textarea name="reason" className="field min-h-[80px]" required />
             </div>
-            <button className="btn btn-primary" disabled={pending} aria-busy={pending}>Approve refund</button>
-          </form>
+            <button className="btn btn-primary" disabled={pending} aria-busy={pending}>{refundStatus === "pending" ? "Change the approved refund" : "Approve refund"}</button>
+          </form> : null}
 
           {refundStatus === "pending" ? (
-            <form
-              onSubmit={submit(markRefundProcessed)}
-              className="border-t border-slate-100 pt-4"
-            >
-              <input type="hidden" name="id" value={id} />
-              <button className="btn btn-ghost" disabled={pending} aria-busy={pending}>Mark refund processed</button>
-            </form>
+            <p className="border-t border-slate-200 pt-4 text-sm text-slate-600">
+              Approved. The accountant marks it as paid once the money has been sent.
+            </p>
           ) : refundStatus === "processed" ? (
             <p className="border-t border-slate-100 pt-4 text-sm text-[rgb(var(--ok-fg))]">
-              Refund processed.
+              Refund paid.
             </p>
           ) : null}
         </div>

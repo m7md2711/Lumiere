@@ -106,7 +106,7 @@ export default async function CaseDetail({ params }: { params: { id: string } })
           {c.refund_amount ? (
             <Field
               label="Refund"
-              value={`AED ${Number(c.refund_amount).toFixed(2)} · ${c.refund_status ?? "—"}`}
+              value={`AED ${Number(c.refund_amount).toFixed(2)} · ${c.refund_status === "processed" ? "Paid" : "Approved, not paid yet"}`}
             />
           ) : null}
           {c.satisfaction ? <Field label="Satisfaction" value={`${c.satisfaction} / 5`} /> : null}

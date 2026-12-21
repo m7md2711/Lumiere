@@ -38,11 +38,13 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     session.role === "admin" ? "Administrator"
     : session.role === "call_center" ? "Call centre"
     : session.role === "viewer" ? session.username
+    : session.role === "accountant" ? session.username.charAt(0).toUpperCase() + session.username.slice(1)
     : session.branchName;
   const roleLabel =
     session.role === "admin" ? "Admin"
     : session.role === "call_center" ? "Call centre"
     : session.role === "viewer" ? "View only"
+    : session.role === "accountant" ? "Accountant"
     : isCallCentreBranch(session.branchCode) ? "Call centre manager"
     : "Branch";
 

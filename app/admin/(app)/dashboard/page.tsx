@@ -51,6 +51,7 @@ export default async function DashboardPage({
   if (!s) return null;
   // The call centre has no clinic-wide view; it follows what it raised.
   if (s.role === "call_center") redirect("/admin/logged");
+  if (s.role === "accountant") redirect("/admin/refunds");
 
   const days = [7, 30, 90].includes(Number(searchParams.days)) ? Number(searchParams.days) : 30;
   // A branch is always itself, whatever the address bar says.

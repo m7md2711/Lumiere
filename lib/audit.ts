@@ -23,7 +23,8 @@ export type AuditAction =
   | "signin" | "signin_failed" | "signout"
   | "export" | "password_change" | "branch_logins"
   | "archive_prepared" | "archive_deleted"
-  | "smtp_settings" | "branch_added" | "intake_codes" | "case_deleted" | "case_logged" | "follow_up_set" | "reminder_sent" | "category_merge" | "cases_merged" | "evidence_removed" | "api_key_created" | "api_key_revoked" | "keepalive" | "viewer_saved" | "viewer_removed";
+  | "smtp_settings" | "branch_added" | "intake_codes" | "case_deleted" | "case_logged" | "follow_up_set" | "reminder_sent" | "category_merge" | "cases_merged" | "evidence_removed" | "api_key_created" | "api_key_revoked" | "keepalive" | "viewer_saved" | "viewer_removed"
+  | "accountant_saved" | "accountant_removed" | "refund_paid" | "refund_unpaid";
 
 export type AuditEntry = {
   at: string;
@@ -142,4 +143,8 @@ export const actionLabels: Record<AuditAction, string> = {
   keepalive: "Scheduled check",
   viewer_saved: "Saved a view-only login",
   viewer_removed: "Removed a view-only login",
+  accountant_saved: "Saved an accountant login",
+  accountant_removed: "Removed an accountant login",
+  refund_paid: "Marked a refund as paid",
+  refund_unpaid: "Put a refund back to not paid",
 };

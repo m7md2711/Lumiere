@@ -209,73 +209,86 @@ export async function generateCallCentreLogin(): Promise<{ username: string; pas
   return { username, password };
 }
 
-// ---------------------------------------------------------------- viewers
+// ------------------------------------------------- viewers and accountants
 
 /**
- * View-only accounts: they see everything the administrator sees and can
- * change nothing. Any number of them, each with its own username, created and
- * removed by the admin in Settings. Only hashes are stored.
+ * Named logins the admin creates and removes in Settings, any number of each.
+ * A viewer sees everything the administrator sees and can change nothing; an
+ * accountant sees only approved refunds and marks them paid. Only hashes are
+ * stored.
  */
-const VIEWER_KEY = "viewer_users";
+export type StaffKind = "viewer" | "accountant";
 
-type ViewerStore = Record<string, StaffUser>;
+const STAFF_KEYS: Record<StaffKind, string> = {
+  viewer: "viewer_users",
+  accountant: "accountant_users",
+};
+
+type StaffStore = Record<string, StaffUser>;
 
 export const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 
-const readViewers = cache(async function readViewers(): Promise<ViewerStore> {
-  const { data } = await db().from("app_settings").select("value").eq("key", VIEWER_KEY).maybeSingle();
+const readStaff = cache(async function readStaff(kind: StaffKind): Promise<StaffStore> {
+  const { data } = await db()
+    .from("app_settings").select("value").eq("key", STAFF_KEYS[kind]).maybeSingle();
   const raw = (data as { value: string } | null)?.value;
   if (!raw) return {};
   try {
-    return JSON.parse(raw) as ViewerStore;
+    return JSON.parse(raw) as StaffStore;
   } catch {
     return {};
   }
 });
 
-async function writeViewers(s: ViewerStore): Promise<void> {
+async function writeStaff(kind: StaffKind, s: StaffStore): Promise<void> {
   const { error } = await db()
     .from("app_settings")
-    .upsert({ key: VIEWER_KEY, value: JSON.stringify(s), updated_at: new Date().toISOString() });
+    .upsert({ key: STAFF_KEYS[kind], value: JSON.stringify(s), updated_at: new Date().toISOString() });
   if (error) throw error;
 }
 
-export async function listViewerUsers(): Promise<{ username: string; updatedAt: string }[]> {
-  return Object.values(await readViewers())
+export async function listStaffUsers(kind: StaffKind): Promise<{ username: string; updatedAt: string }[]> {
+  return Object.values(await readStaff(kind))
     .map(({ username, updatedAt }) => ({ username, updatedAt }))
     .sort((a, b) => a.username.localeCompare(b.username));
 }
 
-export async function findViewerUser(username: string): Promise<StaffUser | null> {
-  return (await readViewers())[username.trim().toLowerCase()] ?? null;
+export async function findStaffUser(kind: StaffKind, username: string): Promise<StaffUser | null> {
+  return (await readStaff(kind))[username.trim().toLowerCase()] ?? null;
 }
 
-export async function verifyViewerUser(supplied: string, password: string): Promise<StaffUser | null> {
-  const u = await findViewerUser(supplied);
+export async function verifyStaffUser(
+  kind: StaffKind, supplied: string, password: string
+): Promise<StaffUser | null> {
+  const u = await findStaffUser(kind, supplied);
   if (!u) return null;
   return verifyPassword(password, u.hash) ? u : null;
 }
 
-/** True when a username is already taken by any other kind of login. */
-export async function usernameTakenElsewhere(username: string): Promise<boolean> {
+/** True when a username already belongs to any login of another kind. */
+export async function usernameTakenElsewhere(kind: StaffKind, username: string): Promise<boolean> {
   const name = username.toLowerCase();
-  const [branchUsers, cc] = await Promise.all([listBranchUsers(), getCallCentreUser()]);
+  const [branchUsers, cc, other] = await Promise.all([
+    listBranchUsers(), getCallCentreUser(),
+    findStaffUser(kind === "viewer" ? "accountant" : "viewer", name),
+  ]);
   return (
     branchUsers.some((u) => u.username === name || u.branchCode.toLowerCase() === name) ||
-    cc?.username === name
+    cc?.username === name ||
+    other !== null
   );
 }
 
-/** Creates the viewer, or resets its password when it already exists. */
-export async function saveViewerUser(username: string, password: string): Promise<void> {
-  const store = await readViewers();
+/** Creates the login, or resets its password when it already exists. */
+export async function saveStaffUser(kind: StaffKind, username: string, password: string): Promise<void> {
+  const store = await readStaff(kind);
   const name = username.toLowerCase();
   store[name] = { username: name, hash: hashPassword(password), updatedAt: new Date().toISOString() };
-  await writeViewers(store);
+  await writeStaff(kind, store);
 }
 
-export async function removeViewerUser(username: string): Promise<void> {
-  const store = await readViewers();
+export async function removeStaffUser(kind: StaffKind, username: string): Promise<void> {
+  const store = await readStaff(kind);
   delete store[username.toLowerCase()];
-  await writeViewers(store);
+  await writeStaff(kind, store);
 }

@@ -43,8 +43,11 @@ export default function LoginPage() {
         identity.role === "admin" ? "Administrator"
         : identity.role === "call_center" ? "Call centre"
         : identity.role === "viewer" ? "View only"
+        : identity.role === "accountant" ? "Accountant"
         : "Branch staff",
     });
+    // The accountant has one page, whatever link brought them here.
+    if (identity.role === "accountant") redirect("/admin/refunds");
     // The call centre has no clinic-wide case list; send it where it works.
     const home = identity.role === "call_center" ? "/admin/logged" : "/admin/dashboard";
     // A deep link survives sign-in; a bare visit opens on the dashboard.

@@ -4,13 +4,13 @@ import { adminUser } from "@/lib/auth";
 import { formatLongDateTime } from "@/lib/time";
 import { db } from "@/lib/supabase";
 import { archiveLog, getPending, storageStats } from "@/lib/archive";
-import { listBranchUsers, listViewerUsers } from "@/lib/users";
+import { listBranchUsers, listStaffUsers } from "@/lib/users";
 import { getBranches } from "@/lib/cases";
 import { getSmtp, getBranchEmails, redactSmtp, readJson } from "@/lib/settings";
 import { INTAKE_KEY, defaultIntakeCodes, type IntakeCodes } from "@/lib/sources";
 import ChangePasswordForm from "./ChangePasswordForm";
 import BranchLogins from "./BranchLogins";
-import ViewerLogins from "./ViewerLogins";
+import StaffLogins from "./StaffLogins";
 import ActivityLog from "./ActivityLog";
 import Maintenance from "./Maintenance";
 import EmailSettings from "./EmailSettings";
@@ -34,7 +34,9 @@ export default async function SettingsPage() {
     archiveLog(),
     listBranchUsers(),
   ]);
-  const viewers = await listViewerUsers();
+  const [viewers, accountants] = await Promise.all([
+    listStaffUsers("viewer"), listStaffUsers("accountant"),
+  ]);
 
   const [smtp, branchEmails, allBranches, intake, legacy] = await Promise.all([
     getSmtp(),
@@ -96,7 +98,9 @@ export default async function SettingsPage() {
         }))}
       />
 
-      <ViewerLogins existing={viewers} />
+      <StaffLogins kind="viewer" existing={viewers} />
+
+      <StaffLogins kind="accountant" existing={accountants} />
 
       <StorageMeter stats={stats} />
 

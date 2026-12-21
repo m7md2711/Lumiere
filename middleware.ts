@@ -11,7 +11,15 @@ export async function middleware(req: NextRequest) {
 
   if (token && secret) {
     try {
-      await jwtVerify(token, new TextEncoder().encode(secret));
+      const { payload } = await jwtVerify(token, new TextEncoder().encode(secret));
+      // An accountant has one page. Everything else in the admin sends them back
+      // to it, including any page added later.
+      if (payload.r === "accountant" && pathname !== "/admin/refunds") {
+        const home = req.nextUrl.clone();
+        home.pathname = "/admin/refunds";
+        home.search = "";
+        return NextResponse.redirect(home);
+      }
       return NextResponse.next();
     } catch {
       /* fall through to the login redirect */

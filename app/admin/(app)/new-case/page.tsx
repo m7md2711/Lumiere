@@ -16,6 +16,8 @@ export default async function NewCasePage() {
   // View-only accounts raise nothing.
   if (session.role === "viewer") redirect("/admin/dashboard");
 
+  if (session.role === "accountant") redirect("/admin/refunds");
+
   await ensureInternalLocations();
   const branches = (await getBranches()).filter((b) => b.is_active);
 

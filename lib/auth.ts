@@ -5,8 +5,8 @@ import { db } from "./supabase";
 import { hashPassword, passwordVersion, verifyPassword } from "./password";
 import { SESSION_COOKIE, SESSION_MAX_AGE_SECONDS, sessionCookieOptions } from "./session";
 import {
-  branchUserVersion, findBranchUser, findViewerUser, getCallCentreUser, staffUserVersion,
-  verifyBranchUser, verifyCallCentreUser, verifyViewerUser, type BranchUser,
+  branchUserVersion, findBranchUser, findStaffUser, getCallCentreUser, staffUserVersion,
+  verifyBranchUser, verifyCallCentreUser, verifyStaffUser, type BranchUser,
 } from "./users";
 
 export { SESSION_COOKIE, sessionCookieOptions };
@@ -76,6 +76,7 @@ export type Identity =
   | { role: "admin"; username: string; pv: string }
   | { role: "call_center"; username: string; pv: string }
   | { role: "viewer"; username: string; pv: string }
+  | { role: "accountant"; username: string; pv: string }
   | {
       role: "branch"; username: string; pv: string;
       branchId: string; branchCode: string; branchName: string;
@@ -94,9 +95,9 @@ export async function authenticate(user: string, pass: string): Promise<Identity
     return { role: "call_center", username: cc.username, pv: staffUserVersion(cc) };
   }
 
-  const viewer = await verifyViewerUser(supplied, pass);
-  if (viewer) {
-    return { role: "viewer", username: viewer.username, pv: staffUserVersion(viewer) };
+  for (const role of ["viewer", "accountant"] as const) {
+    const u = await verifyStaffUser(role, supplied, pass);
+    if (u) return { role, username: u.username, pv: staffUserVersion(u) };
   }
 
   const branchUser: BranchUser | null = await verifyBranchUser(supplied, pass);
@@ -163,6 +164,7 @@ export type Session =
   | { role: "admin"; username: string }
   | { role: "call_center"; username: string }
   | { role: "viewer"; username: string }
+  | { role: "accountant"; username: string }
   | { role: "branch"; username: string; branchId: string; branchCode: string; branchName: string };
 
 /**
@@ -185,13 +187,14 @@ export const currentSession = cache(async function currentSession(): Promise<Ses
     claims.r === "branch" ? "branch"
     : claims.r === "call_center" ? "call_center"
     : claims.r === "viewer" ? "viewer"
+    : claims.r === "accountant" ? "accountant"
     : "admin";
   const username = String(claims.u ?? "");
 
-  if (role === "viewer") {
-    const u = await findViewerUser(username);
+  if (role === "viewer" || role === "accountant") {
+    const u = await findStaffUser(role, username);
     if (!u || claims.pv !== staffUserVersion(u)) return null;
-    return { role: "viewer", username: u.username };
+    return { role, username: u.username };
   }
 
   if (role === "admin") {
@@ -227,13 +230,25 @@ export async function requireSession(): Promise<Session> {
   const s = await currentSession();
   if (!s) throw new Error("Not authenticated.");
   if (s.role === "viewer") throw new Error("This account is view-only.");
+  if (s.role === "accountant") throw new Error("This account can only update refunds.");
   return s;
 }
 
-/** Any signed-in user, viewers included — for reads such as exports. */
+/** Whoever confirms that a refund has been paid: the accountant, or the admin. */
+export async function requireRefundPayer(): Promise<Session> {
+  const s = await currentSession();
+  if (!s) throw new Error("Not authenticated.");
+  if (s.role !== "admin" && s.role !== "accountant") {
+    throw new Error("Only the accountant or the administrator can mark a refund as paid.");
+  }
+  return s;
+}
+
+/** Any signed-in user who may read cases, viewers included — for exports. */
 export async function requireReader(): Promise<Session> {
   const s = await currentSession();
   if (!s) throw new Error("Not authenticated.");
+  if (s.role === "accountant") throw new Error("This account can only see refunds.");
   return s;
 }
 
@@ -258,7 +273,7 @@ export async function sessionBranchId(): Promise<string | null> {
 /** Anyone who may raise a complaint on a patient's behalf. */
 export async function canLogComplaints(): Promise<boolean> {
   const s = await currentSession();
-  return s !== null && s.role !== "viewer";
+  return s !== null && s.role !== "viewer" && s.role !== "accountant";
 }
 
 export async function isSessionValid(): Promise<boolean> {

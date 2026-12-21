@@ -7,11 +7,14 @@ import ThemeToggle from "@/components/ThemeToggle";
 import { LogoMark } from "@/components/Logo";
 import {
   IconAnalysis, IconBell, IconBuilding, IconCalendar, IconChart, IconChat, IconChevronsLeft, IconEye, IconGear,
-  IconKey, IconList, IconLogout, IconMenu, IconPlus, IconQr, IconSearch,
+  IconKey, IconList, IconLogout, IconMenu, IconPlus, IconQr, IconReceipt, IconSearch,
 } from "@/components/Icons";
 
-type Role = "admin" | "branch" | "call_center" | "viewer";
-type Counts = { open: number; followDue: number; review: number; overdue: number };
+type Role = "admin" | "branch" | "call_center" | "viewer" | "accountant";
+type Counts = { open: number; followDue: number; review: number; overdue: number; refunds: number };
+
+const homeFor = (role: Role) =>
+  role === "call_center" ? "/admin/logged" : role === "accountant" ? "/admin/refunds" : "/admin/dashboard";
 
 type Item = {
   href: string;
@@ -35,6 +38,7 @@ const groups: { title: string; items: Item[] }[] = [
       { href: "/admin/cases", label: "All cases", Icon: IconList, badge: (c) => c.open, roles: ["admin", "branch", "viewer"] },
       { href: "/admin/logged", label: "Raised by staff", Icon: IconChat, roles: ["admin", "branch", "call_center", "viewer"] },
       { href: "/admin/follow-up", label: "Follow-up", Icon: IconCalendar, badge: (c) => c.followDue, roles: ["admin", "branch", "viewer"] },
+      { href: "/admin/refunds", label: "Refunds", Icon: IconReceipt, badge: (c) => c.refunds, roles: ["admin", "viewer", "accountant"] },
     ],
   },
   {
@@ -79,7 +83,7 @@ export default function Shell({
     .map((g) => ({ ...g, items: g.items.filter((i) => i.roles.includes(role)) }))
     .filter((g) => g.items.length);
 
-  const attention = role === "admin" || role === "viewer" ? counts.overdue + counts.review + counts.followDue : counts.overdue + counts.followDue;
+  const attention = role === "accountant" ? counts.refunds : role === "admin" || role === "viewer" ? counts.overdue + counts.review + counts.followDue : counts.overdue + counts.followDue;
   const initials = name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase() || "LC";
 
   function toggleCollapse() {
@@ -137,7 +141,7 @@ export default function Shell({
     </nav>
   );
 
-  const cta = (compact: boolean) => role === "viewer" ? (
+  const cta = (compact: boolean) => role === "accountant" ? null : role === "viewer" ? (
     <div
       title={compact ? "View only" : undefined}
       className={`flex items-center justify-center gap-2 rounded-full border border-clinic-300 py-2.5 text-xs uppercase tracking-brand text-clinic-700 ${compact ? "px-0" : "px-4"}`}
@@ -166,7 +170,7 @@ export default function Shell({
         ].join(" ")}
       >
         <div className={`px-5 pt-6 ${collapsed ? "px-3 text-center" : ""}`}>
-          <AppLink href={role === "call_center" ? "/admin/logged" : "/admin/dashboard"} className="inline-block">
+          <AppLink href={homeFor(role)} className="inline-block">
             <LogoMark size={collapsed ? 22 : 40} />
           </AppLink>
           {!collapsed ? (
@@ -203,7 +207,8 @@ export default function Shell({
           attention={attention}
           signOut={signOut}
           onMenu={() => setDrawer(true)}
-          home={role === "call_center" ? "/admin/logged" : "/admin/dashboard"}
+          home={homeFor(role)}
+          canSearch={role !== "accountant"}
         />
         <main className="mx-auto max-w-7xl px-4 py-5 lg:px-6 lg:py-6">{children}</main>
       </div>
@@ -234,10 +239,10 @@ export default function Shell({
 }
 
 function TopBar({
-  name, roleLabel, initials, attention, signOut, onMenu, home,
+  name, roleLabel, initials, attention, signOut, onMenu, home, canSearch,
 }: {
   name: string; roleLabel: string; initials: string; attention: number;
-  signOut: () => Promise<void>; onMenu: () => void; home: string;
+  signOut: () => Promise<void>; onMenu: () => void; home: string; canSearch: boolean;
 }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
@@ -265,7 +270,7 @@ function TopBar({
           <LogoMark size={22} />
         </AppLink>
 
-        <form
+        {canSearch ? <form
           className="hidden flex-1 md:block"
           onSubmit={(e) => {
             e.preventDefault();
@@ -286,7 +291,7 @@ function TopBar({
             />
             <kbd className="hidden rounded-md border border-slate-300 px-1.5 py-0.5 text-[10px] text-slate-500 sm:inline">⌘K</kbd>
           </label>
-        </form>
+        </form> : null}
 
         <div className="ms-auto flex items-center gap-2 sm:gap-3">
           <ThemeToggle compact />
@@ -332,6 +337,8 @@ function MobileBar({
           { href: "/admin/logged", label: "My cases", Icon: IconChat, n: 0 },
           { href: "/admin/new-case", label: "Raise", Icon: IconPlus, n: 0 },
         ]
+      : role === "accountant"
+      ? [{ href: "/admin/refunds", label: "Refunds", Icon: IconReceipt, n: counts.refunds }]
       : role === "viewer"
       ? [
           { href: "/admin/dashboard", label: "Dashboard", Icon: IconChart, n: 0 },

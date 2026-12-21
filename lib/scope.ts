@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { currentSession, requireSession, sessionBranchId } from "./auth";
 import { CALLCENTER_CODE } from "./sources";
 import { getCase, listCases, type CaseFilters } from "./cases";
@@ -13,7 +14,10 @@ import type { CaseWithBranch } from "./types";
  */
 export async function scopedFilters(f: CaseFilters): Promise<CaseFilters> {
   const s = await currentSession();
-  if (!s) return f;
+  // No valid session, no cases. The middleware only checks the signature, so a
+  // login that was removed or given a new password still gets this far.
+  if (!s) redirect("/admin/login");
+  if (s.role === "accountant") redirect("/admin/refunds");
   // The call centre is not tied to a branch — it sees what it raised.
   if (s.role === "call_center") return { ...f, source: CALLCENTER_CODE };
   if (s.role === "branch") return { ...f, branch: s.branchId };
@@ -29,7 +33,7 @@ export async function getCaseScoped(id: string): Promise<CaseWithBranch | null> 
   const c = await getCase(id);
   if (!c) return null;
   const s = await currentSession();
-  if (!s) return null;
+  if (!s || s.role === "accountant") return null;
   if (s.role === "branch" && c.branch_id !== s.branchId) return null;
   if (s.role === "call_center" && c.qr_locations?.code !== CALLCENTER_CODE) return null;
   return c;

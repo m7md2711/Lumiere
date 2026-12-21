@@ -4,7 +4,7 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { db } from "@/lib/supabase";
 import {
   checkCredentials, adminUser, reissueAdminSession, requireAdmin,
-  requireSession, setAdminPassword,
+  requireRefundPayer, requireSession, setAdminPassword,
 } from "@/lib/auth";
 import { assertCaseInScope } from "@/lib/scope";
 import { validateNewPassword } from "@/lib/password";
@@ -17,10 +17,11 @@ import {
 } from "@/lib/archive";
 import { listCases } from "@/lib/cases";
 import {
-  USERNAME_RE, generateBranchLogins, generateCallCentreLogin, removeViewerUser, saveViewerUser,
-  usernameTakenElsewhere, type GeneratedLogin,
+  USERNAME_RE, generateBranchLogins, generateCallCentreLogin, removeStaffUser, saveStaffUser,
+  usernameTakenElsewhere, type GeneratedLogin, type StaffKind,
 } from "@/lib/users";
 import { audit } from "@/lib/audit";
+import { refundMessages } from "@/lib/refunds";
 import { createApiKey, revokeApiKey } from "@/lib/apikeys";
 import { clearFollowUp, setFollowUp } from "@/lib/followup";
 import { clinicDayStart } from "@/lib/time";
@@ -44,6 +45,8 @@ import {
 import type { Category, Priority, Status } from "@/lib/types";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
+
+const STAFF_LABEL: Record<StaffKind, string> = { viewer: "View-only", accountant: "Accountant" };
 
 function refresh(id: string) {
   revalidatePath(`/admin/cases/${id}`);
@@ -202,7 +205,7 @@ export async function escalate(formData: FormData): Promise<ActionResult> {
 }
 
 export async function approveRefund(formData: FormData): Promise<ActionResult> {
-  await requireSession();
+  const session = await requireSession();
 
   const id = String(formData.get("id") ?? "");
   await assertCaseInScope(id);
@@ -213,30 +216,72 @@ export async function approveRefund(formData: FormData): Promise<ActionResult> {
   if (!Number.isFinite(amount) || amount <= 0) return { ok: false, error: "Enter a refund amount." };
   if (!reason) return { ok: false, error: "Refunds need a reason." };
 
-  const { error } = await db()
+  // Approving again would put a paid refund back in the queue to be paid twice.
+  const { data, error } = await db()
     .from("cases")
     // A refund is a fact about money, not a stage: the case still has to be
     // solved by the branch and closed by the administrator.
     .update({ refund_amount: amount, refund_status: "pending" })
-    .eq("id", id);
+    .eq("id", id)
+    .or("refund_status.is.null,refund_status.neq.processed")
+    .select("id");
   if (error) return { ok: false, error: error.message };
+  if ((data ?? []).length === 0) {
+    return { ok: false, error: "This case's refund has already been paid." };
+  }
 
-  await addEvent(id, "refund", `Refund of AED ${amount.toFixed(2)} approved: ${reason}`);
+  await addEvent(id, "refund", refundMessages.approved(amount, session.username, reason));
+  revalidatePath("/admin/refunds");
   refresh(id);
   return { ok: true };
 }
 
-export async function markRefundProcessed(formData: FormData): Promise<ActionResult> {
-  await requireSession();
+/**
+ * The accountant's confirmation that the money went out. Matching on the state
+ * and the amount in the update itself means two people cannot both record it,
+ * and a refund whose amount was changed meanwhile is not marked by accident.
+ */
+export async function markRefundPaid(formData: FormData): Promise<ActionResult> {
+  const s = await requireRefundPayer();
+  return moveRefund(formData, "pending", "processed", async (c, amount, detail) => {
+    await addEvent(c.id, "refund", refundMessages.paid(amount, s.username, detail));
+    await audit("refund_paid", s.username, { detail: `${c.ref} · AED ${amount.toFixed(2)}` });
+  });
+}
 
+export async function markRefundUnpaid(formData: FormData): Promise<ActionResult> {
+  const s = await requireRefundPayer();
+  if (!String(formData.get("detail") ?? "").trim()) return { ok: false, error: "Say why it is not paid." };
+  return moveRefund(formData, "processed", "pending", async (c, amount, detail) => {
+    await addEvent(c.id, "refund", refundMessages.unpaid(amount, s.username, detail));
+    await audit("refund_unpaid", s.username, { detail: `${c.ref} · AED ${amount.toFixed(2)}` });
+  });
+}
+
+async function moveRefund(
+  formData: FormData,
+  from: "pending" | "processed",
+  to: "pending" | "processed",
+  record: (c: { id: string; ref: string }, amount: number, detail: string) => Promise<void>
+): Promise<ActionResult> {
   const id = String(formData.get("id") ?? "");
-  await assertCaseInScope(id);
-  if (!id) return { ok: false, error: "Missing case." };
+  const amount = Number(formData.get("amount"));
+  const detail = String(formData.get("detail") ?? "").trim().slice(0, 120);
+  if (!id || !Number.isFinite(amount)) return { ok: false, error: "Missing refund." };
 
-  const { error } = await db().from("cases").update({ refund_status: "processed" }).eq("id", id);
+  const { data, error } = await db()
+    .from("cases")
+    .update({ refund_status: to })
+    .eq("id", id).eq("refund_status", from).eq("refund_amount", amount)
+    .select("id, ref");
   if (error) return { ok: false, error: error.message };
 
-  await addEvent(id, "refund", "Refund marked as processed.");
+  revalidatePath("/admin/refunds");
+  const moved = (data ?? []) as { id: string; ref: string }[];
+  if (moved.length === 0) {
+    return { ok: false, error: "This refund was just changed by someone else. Reload the page and check it." };
+  }
+  await record(moved[0], amount, detail);
   refresh(id);
   return { ok: true };
 }
@@ -485,8 +530,17 @@ export async function prepareArchive(formData: FormData): Promise<ActionResult> 
     rows = rows.filter((c) => new Date(c.created_at).getTime() <= cutoff);
   }
 
+  // Archiving deletes the case, and an unpaid refund would vanish with it.
+  const unpaid = rows.filter((c) => c.refund_status === "pending").length;
+  rows = rows.filter((c) => c.refund_status !== "pending");
+
   if (rows.length === 0) {
-    return { ok: false, error: "No cases match that selection." };
+    return {
+      ok: false,
+      error: unpaid
+        ? "Every case in that selection has a refund still to be paid, so none can be archived yet."
+        : "No cases match that selection.",
+    };
   }
 
   const refs = rows.map((r) => r.ref).sort();
@@ -881,36 +935,38 @@ export async function createCallCentreLogin(): Promise<LoginsResult> {
 // ------------------------------------------------------------ view-only users
 
 /**
- * Creates a view-only login, or sets a new password on an existing one. The
- * admin chooses the password, so it is checked against the same rules as the
- * admin's own; existing sessions of that viewer end when it changes.
+ * Creates or resets a named login: a viewer or an accountant. The admin
+ * chooses the password, so it is checked against the same rules as the admin's
+ * own; existing sessions of that login end when it changes.
  */
-export async function saveViewer(formData: FormData): Promise<ActionResult> {
+export async function saveStaffLogin(kind: StaffKind, formData: FormData): Promise<ActionResult> {
   await requireAdmin();
+  if (!(kind in STAFF_LABEL)) return { ok: false, error: "Unknown kind of login." };
   const username = String(formData.get("username") ?? "").trim().toLowerCase();
   const password = String(formData.get("password") ?? "");
 
   if (!USERNAME_RE.test(username)) {
     return { ok: false, error: "Use 3–32 lowercase letters, numbers, dots, dashes or underscores." };
   }
-  if (username === adminUser().toLowerCase() || (await usernameTakenElsewhere(username))) {
+  if (username === adminUser().toLowerCase() || (await usernameTakenElsewhere(kind, username))) {
     return { ok: false, error: "That username is already used by another login." };
   }
   const problem = validateNewPassword(password, password, "");
   if (problem) return { ok: false, error: problem };
 
-  await saveViewerUser(username, password);
-  await audit("viewer_saved", adminUser(), { detail: `View-only login "${username}" saved` });
+  await saveStaffUser(kind, username, password);
+  await audit(`${kind}_saved`, adminUser(), { detail: `${STAFF_LABEL[kind]} login "${username}" saved` });
   revalidatePath("/admin/settings");
   return { ok: true };
 }
 
-export async function removeViewer(formData: FormData): Promise<ActionResult> {
+export async function removeStaffLogin(kind: StaffKind, formData: FormData): Promise<ActionResult> {
   await requireAdmin();
+  if (!(kind in STAFF_LABEL)) return { ok: false, error: "Unknown kind of login." };
   const username = String(formData.get("username") ?? "").trim().toLowerCase();
   if (!username) return { ok: false, error: "No username given." };
-  await removeViewerUser(username);
-  await audit("viewer_removed", adminUser(), { detail: `View-only login "${username}" removed` });
+  await removeStaffUser(kind, username);
+  await audit(`${kind}_removed`, adminUser(), { detail: `${STAFF_LABEL[kind]} login "${username}" removed` });
   revalidatePath("/admin/settings");
   return { ok: true };
 }
