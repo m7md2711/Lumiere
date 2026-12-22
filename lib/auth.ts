@@ -1,12 +1,12 @@
 import { cache } from "react";
 import { SignJWT, jwtVerify } from "jose";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { db } from "./supabase";
 import { hashPassword, passwordVersion, verifyPassword } from "./password";
 import { SESSION_COOKIE, SESSION_MAX_AGE_SECONDS, sessionCookieOptions } from "./session";
 import {
   branchUserVersion, findBranchUser, findStaffUser, getCallCentreUser, staffUserVersion,
-  verifyBranchUser, verifyCallCentreUser, verifyStaffUser, type BranchUser,
+  verifyBranchUser, verifyCallCentreUser, verifyStaffUser,
 } from "./users";
 
 export { SESSION_COOKIE, sessionCookieOptions };
@@ -90,17 +90,21 @@ export async function authenticate(user: string, pass: string): Promise<Identity
     return { role: "admin", username: adminUser(), pv: await currentPasswordVersion() };
   }
 
-  const cc = await verifyCallCentreUser(supplied, pass);
+  // Each only checks the password if the username is its own.
+  const [cc, viewer, accountant, branchUser] = await Promise.all([
+    verifyCallCentreUser(supplied, pass),
+    verifyStaffUser("viewer", supplied, pass),
+    verifyStaffUser("accountant", supplied, pass),
+    verifyBranchUser(supplied, pass),
+  ]);
+
   if (cc) {
     return { role: "call_center", username: cc.username, pv: staffUserVersion(cc) };
   }
 
-  for (const role of ["viewer", "accountant"] as const) {
-    const u = await verifyStaffUser(role, supplied, pass);
-    if (u) return { role, username: u.username, pv: staffUserVersion(u) };
-  }
+  if (viewer) return { role: "viewer", username: viewer.username, pv: staffUserVersion(viewer) };
+  if (accountant) return { role: "accountant", username: accountant.username, pv: staffUserVersion(accountant) };
 
-  const branchUser: BranchUser | null = await verifyBranchUser(supplied, pass);
   if (branchUser) {
     return {
       role: "branch",
@@ -172,10 +176,24 @@ export type Session =
  * issued against the password currently in force for that identity, so changing
  * a password signs out every device holding the old one.
  */
-export const currentSession = cache(async function currentSession(): Promise<Session | null> {
+export async function currentSession(): Promise<Session | null> {
   const token = cookies().get(SESSION_COOKIE)?.value;
   if (!token) return null;
 
+  // React's cache only works while a page renders. A server action asks who is
+  // signed in several times over, so the answer is kept per request as well —
+  // and per token, so a request that changes the password checks the new one.
+  const request = headers();
+  const seen = sessionsByRequest.get(request) ?? new Map<string, Promise<Session | null>>();
+  sessionsByRequest.set(request, seen);
+  let answer = seen.get(token);
+  if (!answer) seen.set(token, (answer = readSession(token)));
+  return answer;
+}
+
+const sessionsByRequest = new WeakMap<object, Map<string, Promise<Session | null>>>();
+
+async function readSession(token: string): Promise<Session | null> {
   let claims: Record<string, unknown>;
   try {
     claims = (await jwtVerify(token, secret())).payload as Record<string, unknown>;
@@ -219,7 +237,7 @@ export const currentSession = cache(async function currentSession(): Promise<Ses
     branchCode: user.branchCode,
     branchName: user.branchName,
   };
-});
+}
 
 /**
  * Any signed-in user who may change things. Every server action that writes

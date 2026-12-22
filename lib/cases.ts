@@ -1,5 +1,7 @@
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
+import { inBackground } from "./background";
+import { fetchAll, inChunks } from "./fetch-all";
 import { db, VOICE_BUCKET } from "./supabase";
 import { categoryLabel } from "./i18n";
 import { clinicDateEnd, clinicDateStart, formatForCsv } from "./time";
@@ -96,8 +98,29 @@ function cleanSearch(q?: string): string {
   return (q ?? "").replace(/[%,()*\\]/g, " ").replace(/\s+/g, " ").trim();
 }
 
-export async function listCases(f: CaseFilters, limit = 300): Promise<CaseWithBranch[]> {
-  let q = db().from("cases").select(CASE_SELECT).order("created_at", { ascending: false });
+/** Narrows a case query to the open work or the finished work. */
+export type Stage = "open" | "closed";
+
+const INTERNAL_SOURCES = ["MGR", "CC"];
+
+/** Cases whose timeline mentions the search text. */
+async function casesMentioning(s: string): Promise<string[]> {
+  if (!s) return [];
+  const { data } = await db().from("case_events").select("case_id").ilike("message", `%${s}%`).limit(1000);
+  // Listed in the web address of the next query, so there cannot be too many.
+  return Array.from(new Set(((data ?? []) as { case_id: string }[]).map((h) => h.case_id))).slice(0, 300);
+}
+
+/**
+ * The one place filters become a query, so a list and its count always agree.
+ * "Patient" as a source also means "no desk recorded", which the database
+ * cannot say here, so listCases finishes that one itself.
+ */
+function caseQuery(f: CaseFilters, mentioned: string[], columns: string, stage?: Stage, head = false) {
+  const sources = filterList(f.source);
+  const internalOnly = sources.length > 0 && !sources.includes("patient");
+  const select = internalOnly ? columns.replace("qr_locations (", "qr_locations!inner (") : columns;
+  let q = db().from("cases").select(select, { count: "exact", head });
 
   // Every filter accepts several values; within one filter they widen the
   // result (this branch OR that one), across filters they narrow it.
@@ -112,6 +135,14 @@ export async function listCases(f: CaseFilters, limit = 300): Promise<CaseWithBr
   if (statuses.length) q = q.in("status", statuses);
   if (categories.length) q = q.in("category", categories);
   if (priorities.length) q = q.in("priority", priorities);
+  if (internalOnly) {
+    q = q.in("qr_locations.code", sources.flatMap((x) => (x === "internal" ? INTERNAL_SOURCES : [x])));
+  }
+  if (stage === "open") q = q.neq("status", "closed");
+  if (stage === "closed") q = q.eq("status", "closed");
+  if (f.overdue === "1") {
+    q = q.not("status", "in", "(closed,follow_up)").lt("sla_due_at", new Date().toISOString());
+  }
 
   // Date filters mean the clinic's day, not the server's UTC one.
   if (f.from) q = q.gte("created_at", clinicDateStart(f.from).toISOString());
@@ -122,13 +153,6 @@ export async function listCases(f: CaseFilters, limit = 300): Promise<CaseWithBr
     // Search reaches the case's own text and everything written on its
     // timeline — notes, contact outcomes, closure notes — so "no answer" or a
     // technician's name finds every case it appears in.
-    const { data: hits } = await db()
-      .from("case_events")
-      .select("case_id")
-      .ilike("message", `%${s}%`)
-      .limit(1000);
-    const fromNotes = Array.from(new Set(((hits ?? []) as { case_id: string }[]).map((h) => h.case_id)));
-
     const parts = [
       `ref.ilike.%${s}%`,
       `patient_name.ilike.%${s}%`,
@@ -136,33 +160,58 @@ export async function listCases(f: CaseFilters, limit = 300): Promise<CaseWithBr
       `description.ilike.%${s}%`,
       `resolution_note.ilike.%${s}%`,
     ];
-    if (fromNotes.length) parts.push(`id.in.(${fromNotes.join(",")})`);
+    if (mentioned.length) parts.push(`id.in.(${mentioned.join(",")})`);
     q = q.or(parts.join(","));
   }
+  return q;
+}
 
-  const { data, error } = await q.limit(limit);
-  if (error) throw error;
+export async function listCases(f: CaseFilters, limit = 300, stage?: Stage): Promise<CaseWithBranch[]> {
+  const mentioned = await casesMentioning(cleanSearch(f.q));
+  const rows = await fetchAll<CaseWithBranch>(
+    (from, to) =>
+      caseQuery(f, mentioned, CASE_SELECT, stage)
+        .order("created_at", { ascending: false }).order("id").range(from, to),
+    limit
+  );
 
-  let rows = (data ?? []) as unknown as CaseWithBranch[];
-
-  // Intake point lives on the joined location, so it is matched here.
   const sources = filterList(f.source);
-  if (sources.length) {
-    const internal = ["MGR", "CC"];
-    rows = rows.filter((c) => {
-      const code = c.qr_locations?.code ?? "";
-      return sources.some((src) =>
-        src === "internal" ? internal.includes(code)
-        : src === "patient" ? !internal.includes(code)
-        : src === code
-      );
-    });
-  }
-  if (f.overdue === "1") {
-    const now = Date.now();
-    rows = rows.filter((c) => c.status !== "closed" && c.status !== "follow_up" && new Date(c.sla_due_at).getTime() < now);
-  }
-  return rows;
+  if (!sources.includes("patient")) return rows;
+  return rows.filter((c) => {
+    const code = c.qr_locations?.code ?? "";
+    return sources.some((src) =>
+      src === "internal" ? INTERNAL_SOURCES.includes(code)
+      : src === "patient" ? !INTERNAL_SOURCES.includes(code)
+      : src === code
+    );
+  });
+}
+
+/**
+ * The cases page: all the open work, and the newest of the closed. One limit
+ * over both used to push older open cases off the list as closed ones piled up.
+ */
+export async function listCasesByStage(
+  f: CaseFilters,
+  closedLimit: number
+): Promise<{ rows: CaseWithBranch[]; closedTotal: number }> {
+  const statuses = filterList(f.status);
+  const wantsClosed = f.overdue !== "1" && (statuses.length === 0 || statuses.includes("closed"));
+  const wantsOpen = statuses.length === 0 || statuses.some((x) => x !== "closed");
+  // The database cannot count this filter exactly (see caseQuery), so read more and count here.
+  const countHere = filterList(f.source).includes("patient");
+  const mentioned = countHere || !wantsClosed ? [] : await casesMentioning(cleanSearch(f.q));
+
+  const [open, closed, counted] = await Promise.all([
+    wantsOpen ? listCases(f, 1000, "open") : [],
+    wantsClosed ? listCases(f, countHere ? 1000 : closedLimit, "closed") : [],
+    wantsClosed && !countHere ? caseQuery(f, mentioned, CASE_SELECT, "closed", true) : null,
+  ]);
+  if (counted?.error) throw counted.error;
+  return {
+    rows: [...open, ...closed.slice(0, closedLimit)],
+    closedTotal: counted?.count ?? closed.length,
+  };
 }
 
 /**
@@ -244,36 +293,54 @@ export type RelatedCase = {
 };
 
 export async function relatedOpenCases(mobile: string, excludeId: string): Promise<RelatedCase[]> {
-  if (!mobile) return [];
-  const { data } = await db()
-    .from("cases")
-    .select("id, ref, category, status, created_at, description")
-    .eq("mobile", mobile)
-    .neq("id", excludeId)
-    .neq("status", "closed")
-    .order("created_at", { ascending: true });
-  return (data ?? []) as RelatedCase[];
+  return (await openCasesByMobile([mobile]))[mobile]?.filter((r) => r.id !== excludeId) ?? [];
 }
 
-/** Repeat counts for a whole list, in one query rather than one per row. */
-export async function repeatCounts(mobiles: string[]): Promise<Record<string, number>> {
+/** Open cases grouped by the patient's mobile, for a whole list at once. */
+export async function openCasesByMobile(mobiles: string[]): Promise<Record<string, RelatedCase[]>> {
   const unique = Array.from(new Set(mobiles.filter(Boolean)));
-  if (unique.length === 0) return {};
-
-  const { data } = await db().from("cases").select("mobile").in("mobile", unique);
-  const out: Record<string, number> = {};
-  for (const r of (data ?? []) as { mobile: string }[]) {
-    out[r.mobile] = (out[r.mobile] ?? 0) + 1;
-  }
+  const rows = await inChunks(unique, 100, (part) =>
+    fetchAll<RelatedCase & { mobile: string }>((from, to) =>
+      db()
+        .from("cases")
+        .select("id, ref, category, status, created_at, description, mobile", { count: "exact" })
+        .in("mobile", part)
+        .neq("status", "closed")
+        .order("created_at", { ascending: true }).order("id")
+        .range(from, to)
+    )
+  );
+  const out: Record<string, RelatedCase[]> = {};
+  for (const { mobile, ...r } of rows) (out[mobile] ??= []).push(r);
   return out;
 }
 
-export async function getEvents(caseId: string): Promise<CaseEvent[]> {
-  const { data, error } = await db()
+/** Repeat counts for a whole list, rather than one query per row. */
+export async function repeatCounts(mobiles: string[]): Promise<Record<string, number>> {
+  const unique = Array.from(new Set(mobiles.filter(Boolean)));
+  const rows = await inChunks(unique, 100, (part) =>
+    fetchAll<{ mobile: string }>((from, to) =>
+      db().from("cases").select("mobile", { count: "exact" }).in("mobile", part).order("id").range(from, to)
+    )
+  );
+  const out: Record<string, number> = {};
+  for (const r of rows) out[r.mobile] = (out[r.mobile] ?? 0) + 1;
+  return out;
+}
+
+/**
+ * While a page renders, React answers a repeated read from memory. `reread`
+ * asks the database again, for after something has been added; carrying a
+ * signal is React's documented way to opt out.
+ */
+export async function getEvents(caseId: string, reread = false): Promise<CaseEvent[]> {
+  let q = db()
     .from("case_events")
     .select("*")
     .eq("case_id", caseId)
     .order("created_at", { ascending: true });
+  if (reread) q = q.abortSignal(new AbortController().signal);
+  const { data, error } = await q;
   if (error) throw error;
   return (data ?? []) as CaseEvent[];
 }
@@ -412,13 +479,13 @@ export async function createCase(input: NewCaseInput): Promise<{ ref: string; id
     `Case created from ${origin} and assigned to ${branch.name_en}.${routing}${named}`
   );
 
-  // Fire and forget: a mail server being slow must not hold up a patient.
-  void (async () => {
+  // A mail server being slow must not hold up a patient.
+  inBackground((async () => {
     const full = await getCase(row.id);
     if (!full) return;
     const repeat = await repeatCountFor(mobile);
     await notifyNewCase(full, repeat, named ? { employee, service } : null);
-  })().catch(() => {});
+  })());
 
   return { ref: row.ref, id: row.id };
 }

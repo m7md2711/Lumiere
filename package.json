@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "2.45.4",
+    "@vercel/functions": "^4.0.7",
     "jose": "5.9.6",
     "jszip": "^3.10.1",
     "next": "14.2.15",

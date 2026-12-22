@@ -73,16 +73,14 @@ async function bucketUsage(): Promise<{ bytes: number; count: number }> {
 
   // Files are laid out one folder per branch code.
   const { data: folders } = await sb.storage.from(VOICE_BUCKET).list("", { limit: 1000 });
-  for (const folder of folders ?? []) {
-    const { data: files } = await sb.storage
-      .from(VOICE_BUCKET)
-      .list(folder.name, { limit: 1000 });
-    for (const f of files ?? []) {
-      const size = (f.metadata as { size?: number } | null)?.size;
-      if (typeof size === "number") {
-        bytes += size;
-        count += 1;
-      }
+  const lists = await Promise.all(
+    (folders ?? []).map((folder) => sb.storage.from(VOICE_BUCKET).list(folder.name, { limit: 1000 }))
+  );
+  for (const f of lists.flatMap((l) => l.data ?? [])) {
+    const size = (f.metadata as { size?: number } | null)?.size;
+    if (typeof size === "number") {
+      bytes += size;
+      count += 1;
     }
   }
   return { bytes, count };

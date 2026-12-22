@@ -1,10 +1,11 @@
 import { db } from "./supabase";
 import { getBranches, getLocations } from "./cases";
 import { evidencePresence } from "./evidence";
-import { followUpsFor } from "./followup";
+import { fetchAll, inChunks } from "./fetch-all";
+import { followUpsFor, type FollowUp } from "./followup";
 import { sourceOf, sourceShort, type Source } from "./sources";
 import { categoryLabel, statusLabel } from "./i18n";
-import { normalizeCategory } from "./types";
+import { normalizeCategory, type Branch, type QrLocation } from "./types";
 import { clinicDayStart, formatDayLabel } from "./time";
 
 /**
@@ -131,56 +132,83 @@ function fmtHours(h: number | null): string {
 
 const fmtPct = (p: number | null) => (p === null ? "—" : `${Math.round(p)}%`);
 
-export async function computeSummary(opts: {
-  branchId?: string | null;
-  days?: number;
-}): Promise<Summary> {
-  const days = Math.min(365, Math.max(1, Math.round(opts.days ?? 30)));
-  const branchId = opts.branchId ?? null;
+/** Everything a summary is worked out from, read once. */
+export type Facts = {
+  nowMs: number;
+  days: number;
+  rows: Row[];
+  events: Map<string, Ev[]>;
+  withForm: Set<string>;
+  followUps: Record<string, FollowUp>;
+  locations: QrLocation[];
+  branches: Branch[];
+};
 
+const isDuplicate = (r: Row) => r.closure_reason === "Duplicate of another case";
+
+export async function loadFacts(opts: { branchId?: string | null; days?: number }): Promise<Facts> {
+  const days = Math.min(365, Math.max(1, Math.round(opts.days ?? 30)));
   const nowMs = Date.now();
+  const prevFrom = new Date(nowMs - 2 * days * DAY);
+
+  const [rows, locations, branches] = await Promise.all([
+    fetchAll<Row>((from, to) => {
+      let q = db()
+        .from("cases")
+        .select(
+          "id, ref, branch_id, qr_location_id, category, status, priority, sla_due_at, created_at, closed_at, closure_reason, satisfaction, mobile",
+          { count: "exact" }
+        );
+      if (opts.branchId) q = q.eq("branch_id", opts.branchId);
+      return q.order("created_at", { ascending: false }).order("id").range(from, to);
+    }),
+    getLocations(),
+    getBranches(),
+  ]);
+
+  // Events are read for response times (cases received in either period) and
+  // escalations (cases closed in either); no other case's timeline is needed.
+  const closedLately = (r: Row) => Boolean(r.closed_at) && new Date(r.closed_at!) >= prevFrom;
+  const inPlay = rows.filter((r) => new Date(r.created_at) >= prevFrom || closedLately(r));
+
+  const [evs, withForm, followUps] = await Promise.all([
+    inChunks(inPlay.map((r) => r.id), 100, (part) =>
+      fetchAll<Ev>((from, to) =>
+        db()
+          .from("case_events")
+          .select("case_id, type, message, created_at", { count: "exact" })
+          .in("case_id", part)
+          .order("id")
+          .range(from, to)
+      )
+    ),
+    evidencePresence(rows.filter((r) => closedLately(r) && !isDuplicate(r)).map((r) => r.id)),
+    followUpsFor(rows.filter((r) => r.status === "follow_up").map((r) => r.id)),
+  ]);
+  const events = new Map<string, Ev[]>();
+  for (const e of evs) {
+    const list = events.get(e.case_id);
+    if (list) list.push(e);
+    else events.set(e.case_id, [e]);
+  }
+
+  return { nowMs, days, rows, events, withForm, followUps, locations, branches };
+}
+
+export async function computeSummary(opts: { branchId?: string | null; days?: number }): Promise<Summary> {
+  return summarise(await loadFacts(opts), opts.branchId ?? null);
+}
+
+/** The arithmetic alone. Clinic-wide facts can be summarised for any one branch. */
+export function summarise(facts: Facts, branchId: string | null): Summary {
+  const { nowMs, days, events: evBy, withForm, followUps: recs, locations, branches } = facts;
+  const rows = branchId ? facts.rows.filter((r) => r.branch_id === branchId) : facts.rows;
   const to = new Date(nowMs);
   const from = new Date(nowMs - days * DAY);
   const prevFrom = new Date(nowMs - 2 * days * DAY);
 
-  let q = db()
-    .from("cases")
-    .select(
-      "id, ref, branch_id, qr_location_id, category, status, priority, sla_due_at, created_at, closed_at, closure_reason, satisfaction, mobile"
-    )
-    .order("created_at", { ascending: false })
-    .limit(5000);
-  if (branchId) q = q.eq("branch_id", branchId);
-
-  const [{ data, error }, locations, branches] = await Promise.all([q, getLocations(), getBranches()]);
-  if (error) throw error;
-  const rows = (data ?? []) as Row[];
-
   const locCode = new Map(locations.map((l) => [l.id, l.code]));
   const branchName = new Map(branches.map((b) => [b.id, { code: b.code, name: b.name_en }]));
-
-  // Events only for cases that can affect either period, in chunks.
-  const inPlay = rows.filter(
-    (r) =>
-      new Date(r.created_at) >= prevFrom ||
-      (r.closed_at && new Date(r.closed_at) >= prevFrom) ||
-      r.status !== "closed"
-  );
-  const events: Ev[] = [];
-  for (let i = 0; i < inPlay.length; i += 200) {
-    const ids = inPlay.slice(i, i + 200).map((r) => r.id);
-    const { data: ev } = await db()
-      .from("case_events")
-      .select("case_id, type, message, created_at")
-      .in("case_id", ids);
-    events.push(...((ev ?? []) as Ev[]));
-  }
-  const evBy = new Map<string, Ev[]>();
-  for (const e of events) {
-    const list = evBy.get(e.case_id) ?? [];
-    list.push(e);
-    evBy.set(e.case_id, list);
-  }
 
   const firstResponse = (r: Row): number | null => {
     const created = new Date(r.created_at).getTime();
@@ -195,16 +223,10 @@ export async function computeSummary(opts: {
     (evBy.get(r.id) ?? []).some(
       (e) => e.type === "escalation" || (e.type === "status" && /Escalated/i.test(e.message))
     );
-  const isDuplicate = (r: Row) => r.closure_reason === "Duplicate of another case";
 
   // How many cases each mobile has raised, across everything in scope.
   const perMobile = new Map<string, number>();
   for (const r of rows) perMobile.set(r.mobile, (perMobile.get(r.mobile) ?? 0) + 1);
-
-  const closedIdsForForms = rows
-    .filter((r) => r.closed_at && new Date(r.closed_at) >= prevFrom && !isDuplicate(r))
-    .map((r) => r.id);
-  const withForm = await evidencePresence(closedIdsForForms);
 
   // ---------------------------------------------------------- per window
   function measure(start: Date, end: Date) {
@@ -343,7 +365,6 @@ export async function computeSummary(opts: {
   const live = rows.filter((r) => r.status !== "closed");
   const openRows = live.filter((r) => r.status !== "follow_up");
   const followRows = live.filter((r) => r.status === "follow_up");
-  const recs = followRows.length ? await followUpsFor(followRows.map((r) => r.id)) : {};
   const todayStart = clinicDayStart().getTime();
   const followDue = followRows.filter((r) => {
     const at = recs[r.id]?.at;

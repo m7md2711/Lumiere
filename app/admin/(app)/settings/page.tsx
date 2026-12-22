@@ -1,4 +1,5 @@
 import { isAdminSession } from "@/lib/scope";
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { adminUser } from "@/lib/auth";
 import { formatLongDateTime } from "@/lib/time";
@@ -8,6 +9,7 @@ import { listBranchUsers, listStaffUsers } from "@/lib/users";
 import { getBranches } from "@/lib/cases";
 import { getSmtp, getBranchEmails, redactSmtp, readJson } from "@/lib/settings";
 import { INTAKE_KEY, defaultIntakeCodes, type IntakeCodes } from "@/lib/sources";
+import SystemCheck from "./SystemCheck";
 import ChangePasswordForm from "./ChangePasswordForm";
 import BranchLogins from "./BranchLogins";
 import StaffLogins from "./StaffLogins";
@@ -27,18 +29,17 @@ async function requireAdminPage() {
 
 export default async function SettingsPage() {
   await requireAdminPage();
-  const [{ data }, stats, pending, log, branchUsers] = await Promise.all([
+  const [
+    { data }, stats, pending, log, branchUsers, viewers, accountants,
+    smtp, branchEmails, allBranches, intake, legacy,
+  ] = await Promise.all([
     db().from("app_settings").select("updated_at").eq("key", "admin_password_hash").maybeSingle(),
     storageStats(),
     getPending(),
     archiveLog(),
     listBranchUsers(),
-  ]);
-  const [viewers, accountants] = await Promise.all([
-    listStaffUsers("viewer"), listStaffUsers("accountant"),
-  ]);
-
-  const [smtp, branchEmails, allBranches, intake, legacy] = await Promise.all([
+    listStaffUsers("viewer"),
+    listStaffUsers("accountant"),
     getSmtp(),
     getBranchEmails(),
     getBranches(),
@@ -54,7 +55,7 @@ export default async function SettingsPage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-xl font-semibold text-slate-900">Settings</h1>
-        <p className="text-sm text-slate-500">The sign-in used by clinic staff.</p>
+        <p className="text-sm text-slate-500">Sign-ins, email, connections and storage.</p>
       </div>
 
       <section className="card p-5">
@@ -72,6 +73,10 @@ export default async function SettingsPage() {
           </div>
         </dl>
       </section>
+
+      <Suspense fallback={<div className="card pulse-soft h-32" aria-busy="true" />}>
+        <SystemCheck />
+      </Suspense>
 
       <ChangePasswordForm />
 

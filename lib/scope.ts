@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { currentSession, requireSession, sessionBranchId } from "./auth";
 import { CALLCENTER_CODE } from "./sources";
-import { getCase, listCases, type CaseFilters } from "./cases";
+import { getCase, listCases, listCasesByStage, type CaseFilters } from "./cases";
 import type { CaseWithBranch } from "./types";
 
 /**
@@ -24,15 +24,19 @@ export async function scopedFilters(f: CaseFilters): Promise<CaseFilters> {
   return f;
 }
 
+export async function listCasesByStageScoped(f: CaseFilters, closedLimit: number) {
+  return listCasesByStage(await scopedFilters(f), closedLimit);
+}
+
 export async function listCasesScoped(f: CaseFilters, limit = 300): Promise<CaseWithBranch[]> {
   return listCases(await scopedFilters(f), limit);
 }
 
 /** Null for a case belonging to another branch, so the page 404s as if absent. */
 export async function getCaseScoped(id: string): Promise<CaseWithBranch | null> {
-  const c = await getCase(id);
+  // Asked together; nothing is handed over until both are in.
+  const [c, s] = await Promise.all([getCase(id), currentSession()]);
   if (!c) return null;
-  const s = await currentSession();
   if (!s || s.role === "accountant") return null;
   if (s.role === "branch" && c.branch_id !== s.branchId) return null;
   if (s.role === "call_center" && c.qr_locations?.code !== CALLCENTER_CODE) return null;

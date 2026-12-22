@@ -2,6 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
+import { useNavBusy } from "@/components/nav-progress";
 import { Spinner } from "@/components/Spinner";
 
 type Opt = { v: string; label: string };
@@ -26,10 +27,14 @@ export default function Filters({
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState(params.get("q") ?? "");
   const [pending, startTransition] = useTransition();
+  useNavBusy(pending);
 
   const listOf = (key: string) => (params.get(key) ?? "").split(",").filter(Boolean);
 
   function go(next: URLSearchParams) {
+    // How far down the last list was opened means nothing for the next one.
+    next.delete("open");
+    next.delete("closed");
     startTransition(() => router.push(`/admin/cases?${next.toString()}`));
   }
 
@@ -77,24 +82,26 @@ export default function Filters({
           e.preventDefault();
           setParam("q", q.trim());
         }}
-        className="flex gap-2"
+        className="flex flex-wrap gap-2"
       >
         <input
-          className="field py-2.5"
+          type="search"
+          enterKeyHint="search"
+          className="field w-full py-2.5 sm:w-auto sm:flex-1"
           placeholder="Search reference, name, mobile or any note"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           dir="auto"
           aria-label="Search cases and their notes"
         />
-        <button type="submit" className="btn btn-primary shrink-0" disabled={pending} aria-busy={pending}>
+        <button type="submit" className="btn btn-primary flex-1 sm:flex-none" disabled={pending} aria-busy={pending}>
           {pending ? <Spinner /> : null}
           Search
         </button>
         <button
           type="button"
           onClick={() => setOpen(!open)}
-          className="btn btn-ghost shrink-0"
+          className="btn btn-ghost flex-1 sm:flex-none"
           aria-expanded={open}
         >
           Filters{filterCount ? ` · ${filterCount}` : ""}

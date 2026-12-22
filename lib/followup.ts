@@ -1,3 +1,4 @@
+import { inChunks, type SettingRow } from "./fetch-all";
 import { db } from "./supabase";
 import { clinicDayStart } from "./time";
 
@@ -60,13 +61,16 @@ export async function clearFollowUp(caseId: string): Promise<void> {
   await db().from("app_settings").delete().eq("key", key(caseId));
 }
 
-/** Follow-up records for a page of cases, in one query. */
+/** Follow-up records for a page of cases. */
 export async function followUpsFor(caseIds: string[]): Promise<Record<string, FollowUp>> {
   if (caseIds.length === 0) return {};
-  const { data } = await db()
-    .from("app_settings").select("key, value").in("key", caseIds.map(key));
+  const rows = await inChunks(caseIds, 100, async (part) => {
+    const { data, error } = await db().from("app_settings").select("key, value").in("key", part.map(key));
+    if (error) throw error;
+    return (data ?? []) as SettingRow[];
+  });
   const out: Record<string, FollowUp> = {};
-  for (const r of (data ?? []) as { key: string; value: string }[]) {
+  for (const r of rows) {
     try {
       out[r.key.replace(PREFIX, "")] = JSON.parse(r.value) as FollowUp;
     } catch {

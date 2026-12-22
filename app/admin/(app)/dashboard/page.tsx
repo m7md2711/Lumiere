@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { currentSession } from "@/lib/auth";
 import { getBranches } from "@/lib/cases";
+import { fetchAll } from "@/lib/fetch-all";
 import { db } from "@/lib/supabase";
 import { computeSummary, TARGET_CLOSE_HOURS, TARGET_RESPONSE_HOURS, type Kpi } from "@/lib/metrics";
 import { serviceTallies } from "@/lib/service-detail";
@@ -57,20 +58,19 @@ export default async function DashboardPage({
   // A branch is always itself, whatever the address bar says.
   const branchId = s.role === "branch" ? s.branchId : searchParams.branch || null;
 
-  const concernQuery = db()
-    .from("cases")
-    .select("id, category")
-    .in("category", [SERVICE_CONCERN, "treatment", "medical", "other"])
-    .gte("created_at", new Date(Date.now() - days * 86_400_000).toISOString());
-  const [summary, branches, concernRes] = await Promise.all([
+  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const [summary, branches, { count: serviceCases, byEmployee, byService, byMachine }] = await Promise.all([
     computeSummary({ branchId, days }),
     getBranches(),
-    branchId ? concernQuery.eq("branch_id", branchId) : concernQuery,
+    fetchAll<{ id: string; category: string }>((from, to) => {
+      let q = db()
+        .from("cases").select("id, category", { count: "exact" })
+        .in("category", [SERVICE_CONCERN, "treatment", "medical", "other"])
+        .gte("created_at", since);
+      if (branchId) q = q.eq("branch_id", branchId);
+      return q.order("id").range(from, to);
+    }).then((rows) => serviceTallies(rows, 5)),
   ]);
-
-  const { count: serviceCases, byEmployee, byService, byMachine } = await serviceTallies(
-    (concernRes.data ?? []) as { id: string; category: string }[], 5
-  );
 
   // Admin and view-only accounts both see every branch.
   const isAdmin = s.role === "admin" || s.role === "viewer";
@@ -103,7 +103,7 @@ export default async function DashboardPage({
           <h1 className="title-shine text-3xl uppercase tracking-[0.2em] text-slate-900 sm:text-4xl">
             Dashboard
           </h1>
-          <p className="mt-2 text-sm text-slate-600 sm:text-base">
+          <p className="mt-4 text-sm text-slate-600 sm:text-base">
             {greeting()}, {who}. Here is what needs your attention.
           </p>
         </div>

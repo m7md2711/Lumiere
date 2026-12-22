@@ -1,5 +1,6 @@
 "use client";
 
+import Credit from "@/components/Credit";
 import { useState } from "react";
 import { LogoMark } from "@/components/Logo";
 import { categoryLabel } from "@/lib/i18n";
@@ -236,7 +237,8 @@ function Shell({ meta, children }: { meta: { en: string; blurb: string }; childr
           <p className="mt-1.5 text-sm text-slate-600">{meta.blurb}</p>
         </div>
       </header>
-      <main className="mx-auto max-w-2xl px-5 pb-16 pt-6">{children}</main>
+      <main className="mx-auto max-w-2xl px-5 pb-10 pt-6">{children}</main>
+      <Credit className="px-5 pb-8" />
     </div>
   );
 }

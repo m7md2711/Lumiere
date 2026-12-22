@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
+import { useNavBusy } from "@/components/nav-progress";
 import { Spinner } from "@/components/Spinner";
 
 export default function DashboardFilters({
@@ -21,6 +22,7 @@ export default function DashboardFilters({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  useNavBusy(pending);
 
   function go(next: { days?: number; branch?: string | null }) {
     const p = new URLSearchParams();

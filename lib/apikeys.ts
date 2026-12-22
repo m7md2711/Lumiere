@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "crypto";
+import { inBackground } from "./background";
 import { db } from "./supabase";
 
 /**
@@ -85,7 +86,7 @@ export async function verifyApiKey(secret: string): Promise<ApiKey | null> {
   // every poll from another system would be waste.
   if (k && (!k.lastUsedAt || Date.now() - new Date(k.lastUsedAt).getTime() > 10 * 60_000)) {
     k.lastUsedAt = new Date().toISOString();
-    save(keys).catch(() => {});
+    inBackground(save(keys));
   }
   return k;
 }

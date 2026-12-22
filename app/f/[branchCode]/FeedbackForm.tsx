@@ -1,5 +1,6 @@
 "use client";
 
+import Credit from "@/components/Credit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LogoMark } from "@/components/Logo";
 import { categoryLabel, t } from "@/lib/i18n";
@@ -594,6 +595,7 @@ function Shell({
 
       <main className="mx-auto max-w-lg px-5 pt-6">
         {children}
+        <Credit className="pb-6 pt-8" />
       </main>
     </div>
   );

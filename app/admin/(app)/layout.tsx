@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { SESSION_COOKIE, currentSession, sessionCookieOptions } from "@/lib/auth";
 import { audit } from "@/lib/audit";
-import { navCounts } from "@/lib/nav-counts";
+import { NO_COUNTS, navCounts } from "@/lib/nav-counts";
 import { ensureCallCentreBranch, isCallCentreBranch } from "@/lib/sources";
 import NavProgress from "@/components/NavProgress";
 import Shell from "./Shell";
@@ -31,7 +31,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   // after it was introduced; after that this is a lookup in the cached list.
   if (session.role === "admin") await ensureCallCentreBranch();
 
-  const counts = await navCounts();
+  // Not awaited: the page opens at once and the badges fill in when counted.
+  // A failed count leaves the badges off rather than taking the page down.
+  const counts = navCounts().catch(() => NO_COUNTS);
   const collapsed = cookies().get("lsc_sb")?.value === "1";
 
   const name =

@@ -1,3 +1,4 @@
+import Credit from "@/components/Credit";
 import { redirect } from "next/navigation";
 import { LogoMark } from "@/components/Logo";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -90,6 +91,8 @@ export default function LoginPage() {
           Sign in
         </SubmitButton>
       </form>
+
+      <Credit />
     </main>
   );
 }

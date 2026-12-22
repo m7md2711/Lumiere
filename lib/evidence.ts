@@ -1,3 +1,4 @@
+import { inChunks, type SettingRow } from "./fetch-all";
 import { db } from "./supabase";
 
 /**
@@ -128,35 +129,20 @@ export async function removeEvidenceFile(caseId: string, path: string): Promise<
   return target;
 }
 
-/** Which of these cases have at least one signed form, in one query. */
+/** Which of these cases have at least one signed form. */
 export async function evidencePresence(caseIds: string[]): Promise<Set<string>> {
-  if (caseIds.length === 0) return new Set();
-  const { data } = await db()
-    .from("app_settings")
-    .select("key, value")
-    .in("key", caseIds.map(key));
-  const out = new Set<string>();
-  for (const r of (data ?? []) as { key: string; value: string }[]) {
-    if (decode(r.value).length > 0) out.add(r.key.replace(PREFIX, ""));
-  }
-  return out;
+  const all = await evidenceFor(caseIds);
+  return new Set(Object.keys(all).filter((id) => all[id].length > 0));
 }
 
-/** Everything attached to a set of cases — for the archive. */
+/** Everything attached to a set of cases. */
 export async function evidenceFor(caseIds: string[]): Promise<Record<string, EvidenceFile[]>> {
-  if (caseIds.length === 0) return {};
-  const out: Record<string, EvidenceFile[]> = {};
-  for (let i = 0; i < caseIds.length; i += 200) {
-    const slice = caseIds.slice(i, i + 200);
-    const { data } = await db()
-      .from("app_settings")
-      .select("key, value")
-      .in("key", slice.map(key));
-    for (const r of (data ?? []) as { key: string; value: string }[]) {
-      out[r.key.replace(PREFIX, "")] = decode(r.value);
-    }
-  }
-  return out;
+  const rows = await inChunks(caseIds, 100, async (part) => {
+    const { data, error } = await db().from("app_settings").select("key, value").in("key", part.map(key));
+    if (error) throw error;
+    return (data ?? []) as SettingRow[];
+  });
+  return Object.fromEntries(rows.map((r) => [r.key.replace(PREFIX, ""), decode(r.value)]));
 }
 
 /** Called when cases are deleted or archived, so nothing is orphaned. */

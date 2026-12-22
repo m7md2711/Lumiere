@@ -1,3 +1,4 @@
+import Credit from "@/components/Credit";
 import Link from "next/link";
 import { Wordmark } from "@/components/Logo";
 
@@ -18,6 +19,7 @@ export default function Home() {
       <Link href="/admin" className="btn btn-ghost btn-lg">
         Staff sign in
       </Link>
+      <Credit />
     </main>
   );
 }

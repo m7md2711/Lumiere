@@ -21,28 +21,38 @@ import DeleteCase from "./DeleteCase";
 export const dynamic = "force-dynamic";
 
 export default async function CaseDetail({ params }: { params: { id: string } }) {
-  const c = await getCaseScoped(params.id);
+  // Asked for together with the case itself, and only used once the case has
+  // been confirmed as this person's to see.
+  const extras = Promise.all([
+    getEvents(params.id),
+    getServiceDetail(params.id),
+    getEvidenceFiles(params.id).then(async (files) => ({
+      files, links: await Promise.all(files.map((f) => signedUrlFor(f.path))),
+    })),
+    getBranches(),
+  ]);
+  extras.catch(() => {}); // reported below, unless there is no case to show
+
+  const [c, session] = await Promise.all([getCaseScoped(params.id), currentSession()]);
   if (!c) notFound();
 
   // The branch looking at its own case is the response, so the clock stops
   // here. No-ops for admin and call centre, and unless the case is still `new`.
-  await markOpened(c.id);
+  const opening = session?.role === "branch" && c.status === "new";
+  if (opening) await markOpened(c.id);
 
-  const [events, session, evidence, repeat, service, related, branches] = await Promise.all([
-    getEvents(c.id),
-    currentSession(),
-    getEvidenceFiles(c.id),
-    repeatCountFor(c.mobile, c.id),
-    getServiceDetail(c.id),
-    relatedOpenCases(c.mobile, c.id),
-    getBranches(),
-  ]);
+  const [[before, service, { files: evidence, links: evidenceLinks }, branches], repeat, related, after] =
+    await Promise.all([
+      extras,
+      repeatCountFor(c.mobile, c.id),
+      relatedOpenCases(c.mobile, c.id),
+      opening ? getEvents(c.id, true) : null,
+    ]);
+  const events = after ?? before;
   const isServiceConcern = normalizeCategory(c.category) === SERVICE_CONCERN;
 
   const isAdmin = session?.role === "admin";
   const viewOnly = session?.role === "viewer";
-  // One signed link per file, fetched together.
-  const evidenceLinks = await Promise.all(evidence.map((f) => signedUrlFor(f.path)));
   const wa = toWhatsApp(c.mobile);
 
   return (

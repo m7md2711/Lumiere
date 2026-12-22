@@ -21,6 +21,7 @@ import {
   usernameTakenElsewhere, type GeneratedLogin, type StaffKind,
 } from "@/lib/users";
 import { audit } from "@/lib/audit";
+import { inBackground } from "@/lib/background";
 import { keepRefundHistory, refundMessages } from "@/lib/refunds";
 import { createApiKey, revokeApiKey } from "@/lib/apikeys";
 import { clearFollowUp, setFollowUp } from "@/lib/followup";
@@ -79,10 +80,8 @@ export async function changeStatus(formData: FormData): Promise<ActionResult> {
     return { ok: false, error: `Moving a case to "${statusLabel(status)}" needs a note.` };
   }
 
-  const existing = await getCase(id);
+  const [existing, attached] = await Promise.all([getCase(id), getEvidenceFiles(id)]);
   if (!existing) return { ok: false, error: "That case no longer exists." };
-
-  const attached = await getEvidenceFiles(id);
 
   const patch: Record<string, unknown> = { status };
 
@@ -116,10 +115,10 @@ export async function changeStatus(formData: FormData): Promise<ActionResult> {
   const fresh = await getCase(id);
   if (fresh) {
     if (status === "solved") {
-      void notifyReadyForReview(fresh, note, attached.length > 0).catch(() => {});
+      inBackground(notifyReadyForReview(fresh, note, attached.length > 0));
     }
     if (status === "closed") {
-      void notifyClosed(fresh, note, Number(fresh.satisfaction ?? 0)).catch(() => {});
+      inBackground(notifyClosed(fresh, note, Number(fresh.satisfaction ?? 0)));
     }
   }
 
@@ -218,7 +217,7 @@ export async function editCaseDetails(formData: FormData): Promise<ActionResult>
 
   if (moved && c.status !== "closed") {
     const fresh = await getCase(id);
-    if (fresh) void notifyMoved(fresh, from).catch(() => {});
+    if (fresh) inBackground(notifyMoved(fresh, from));
   }
 
   revalidatePath("/admin/refunds");
@@ -1201,7 +1200,7 @@ export async function closePermanently(formData: FormData): Promise<ActionResult
   }
 
   const fresh = await getCase(id);
-  if (fresh) void notifyClosed(fresh, note, Number(fresh.satisfaction ?? 0)).catch(() => {});
+  if (fresh) inBackground(notifyClosed(fresh, note, Number(fresh.satisfaction ?? 0)));
 
   refresh(id);
   revalidatePath("/admin/follow-up");

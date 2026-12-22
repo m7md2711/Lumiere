@@ -1,5 +1,6 @@
 "use client";
 
+import Credit from "@/components/Credit";
 import { useEffect, useMemo, useState } from "react";
 import { LogoMark } from "@/components/Logo";
 import { t } from "@/lib/i18n";
@@ -167,6 +168,7 @@ export default function BranchChooser({
         ) : null}
 
         <p className="mt-8 text-center text-xs leading-relaxed text-slate-500">{L.privacy}</p>
+        <Credit className="mt-4" />
       </main>
     </div>
   );

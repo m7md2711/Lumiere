@@ -1,6 +1,6 @@
 import AppLink from "@/components/AppLink";
 import { getBranches, repeatCounts, searchSnippets, type CaseFilters, filterList } from "@/lib/cases";
-import { listCasesScoped, seesAllSession } from "@/lib/scope";
+import { listCasesByStageScoped, seesAllSession } from "@/lib/scope";
 import { categoryLabel, priorityLabel, statusLabel } from "@/lib/i18n";
 import { CATEGORIES, PRIORITIES, STATUSES, isOverdue } from "@/lib/types";
 import type { CaseWithBranch } from "@/lib/types";
@@ -11,6 +11,10 @@ import { evidencePresence } from "@/lib/evidence";
 import Filters from "./Filters";
 
 export const dynamic = "force-dynamic";
+
+/** Cases drawn at first. "Show more" adds twice as many again. */
+const OPEN_STEP = 100;
+const CLOSED_STEP = 50;
 
 type Style = React.CSSProperties & Record<`--${string}`, string | number>;
 type Snip = Record<string, { where: string; text: string }>;
@@ -28,30 +32,44 @@ export default async function CasesPage({
     source: searchParams.source,
   };
 
-  const [branches, cases, admin] = await Promise.all([
+  const upTo = (v: string | undefined, step: number) => Math.min(1000, Math.max(step, Math.floor(Number(v)) || step));
+  const openLimit = upTo(searchParams.open, OPEN_STEP);
+  const closedLimit = upTo(searchParams.closed, CLOSED_STEP);
+
+  const [branches, { rows: cases, closedTotal }, admin] = await Promise.all([
     getBranches(),
-    listCasesScoped(filters),
+    listCasesByStageScoped(filters, closedLimit),
     seesAllSession(),
   ]);
+  // Work that still needs someone sits on top; finished work drops below and
+  // folds away, so the list opens on what matters today.
+  const allOpen = cases.filter((c) => c.status !== "closed" && c.status !== "follow_up");
+  const open = allOpen.slice(0, openLimit);
+  const following = cases.filter((c) => c.status === "follow_up");
+  const closed = cases.filter((c) => c.status === "closed");
+
+  const shown = [...open, ...following, ...closed];
   const [repeats, withForm, snippets] = await Promise.all([
-    repeatCounts(cases.map((c) => c.mobile)),
-    evidencePresence(cases.filter((c) => c.status === "solved").map((c) => c.id)),
-    filters.q ? searchSnippets(filters.q, cases) : Promise.resolve({} as Snip),
+    repeatCounts(shown.map((c) => c.mobile)),
+    evidencePresence(shown.filter((c) => c.status === "solved").map((c) => c.id)),
+    filters.q ? searchSnippets(filters.q, shown) : Promise.resolve({} as Snip),
   ]);
   const qs = new URLSearchParams(
     Object.entries(filters).filter(([, v]) => v) as [string, string][]
   ).toString();
-
-  // Work that still needs someone sits on top; finished work drops below and
-  // folds away, so the list opens on what matters today.
-  const open = cases.filter((c) => c.status !== "closed" && c.status !== "follow_up");
-  const following = cases.filter((c) => c.status === "follow_up");
-  const closed = cases.filter((c) => c.status === "closed");
+  const moreHref = (next: { open?: number; closed?: number }) => {
+    const p = new URLSearchParams(qs);
+    const o = next.open ?? openLimit;
+    const c = next.closed ?? closedLimit;
+    if (o !== OPEN_STEP) p.set("open", String(o));
+    if (c !== CLOSED_STEP) p.set("closed", String(c));
+    return `/admin/cases?${p}`;
+  };
 
   // Folding closed cases away must not hide what someone just asked for.
   const statuses = filterList(filters.status);
-  const closedOpen = Boolean(filters.q) || statuses.includes("closed") || open.length + following.length === 0;
-  const overdueCount = open.filter(isOverdue).length;
+  const closedOpen = Boolean(filters.q || searchParams.closed) || statuses.includes("closed") || open.length + following.length === 0;
+  const overdueCount = allOpen.filter(isOverdue).length;
 
   const ctx = { repeats, withForm, snippets };
 
@@ -60,16 +78,16 @@ export default async function CasesPage({
       <div className="rise flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="title-shine text-2xl uppercase tracking-[0.2em] text-slate-900 sm:text-3xl">Cases</h1>
-          <p className="mt-2 text-sm text-slate-500">
-            {open.length} open
+          <p className="mt-4 text-sm text-slate-500">
+            {allOpen.length} open
             {overdueCount ? <span className="text-[rgb(var(--crit-fg))]"> · {overdueCount} overdue</span> : null}
             {following.length ? ` · ${following.length} awaiting follow-up` : ""}
-            {` · ${closed.length} closed`}
+            {` · ${closedTotal} closed`}
           </p>
         </div>
         <div className="flex gap-2">
           <a href={`/admin/cases/export?${qs}`} className="btn btn-ghost">CSV</a>
-          <a href={`/admin/cases/export?${qs}${qs ? "&" : ""}format=zip`} className="btn btn-primary"
+          <a href={`/admin/cases/export?${qs}${qs ? "&" : ""}format=zip`} className="btn btn-ghost"
              title="CSV plus every voice note and signed form, as a zip file">
             CSV + files
           </a>
@@ -97,8 +115,9 @@ export default async function CasesPage({
       {/* ------------------------------------------------------------ open */}
       {open.length > 0 ? (
         <section className="rise space-y-3" style={{ "--i": 2 } as Style}>
-          <GroupHeading tone="gold" title="Open" count={open.length} hint="Still needs someone" />
+          <GroupHeading tone="gold" title="Open" count={allOpen.length} hint="Still needs someone" />
           <CaseGroup rows={open} {...ctx} />
+          <ShowMore shown={open.length} total={allOpen.length} href={moreHref({ open: openLimit + OPEN_STEP * 2 })} />
         </section>
       ) : cases.length > 0 ? (
         <p className="card rise p-6 text-center text-sm text-slate-500" style={{ "--i": 2 } as Style}>
@@ -121,12 +140,26 @@ export default async function CasesPage({
       {closed.length > 0 ? (
         <details open={closedOpen} className="group/fold rise" style={{ "--i": 4 } as Style}>
           <summary className="cursor-pointer list-none">
-            <GroupHeading tone="green" title="Closed" count={closed.length}
+            <GroupHeading tone="green" title="Closed" count={closedTotal}
                           hint={closedOpen ? "Tap to fold away" : "Tap to show"} foldable />
           </summary>
           <div className="mt-3"><CaseGroup rows={closed} {...ctx} /></div>
+          <ShowMore shown={closed.length} total={closedTotal} href={moreHref({ closed: closedLimit + CLOSED_STEP * 2 })} />
         </details>
       ) : null}
+    </div>
+  );
+}
+
+function ShowMore({ shown, total, href }: { shown: number; total: number; href: string }) {
+  if (shown >= total) return null;
+  if (shown >= 1000) {
+    return <p className="mt-4 text-center text-xs text-slate-500">Showing the newest {shown} of {total}. Search or filter to find the rest.</p>;
+  }
+  return (
+    <div className="mt-4 text-center">
+      <AppLink href={href} scroll={false} prefetch={false} className="btn btn-ghost">Show more</AppLink>
+      <p className="mt-2 text-xs text-slate-500">Showing the newest {shown} of {total}</p>
     </div>
   );
 }
@@ -187,64 +220,35 @@ function CaseGroup({
       </p>
     ) : null;
 
+  // One list for every screen: cards on a phone, columns on a desktop. It used
+  // to be written out twice, which doubled the size of the page.
   return (
-    <>
-      {/* Phones: cards */}
-      <div className="space-y-3 lg:hidden">
+    <div className="case-list">
+      <div className="case-head" aria-hidden>
+        {["Reference", "Patient", "Branch", "Topic", "Status", "Created"].map((h) => <span key={h}>{h}</span>)}
+      </div>
+      <ul className="contents">
         {rows.map((c) => (
-          <AppLink key={c.id} href={`/admin/cases/${c.id}`} className={`card case-card block p-4 ${dim(c.status)}`}>
-            <div className="flex items-start justify-between gap-3">
-              <span className="ref tabular text-sm text-clinic-700">{c.ref}</span>
-              <StatusPill status={c.status} />
-            </div>
-            <div className="mt-1.5 text-sm text-slate-800" dir="auto">{c.patient_name}</div>
-            <div className="mt-0.5 text-xs text-slate-500">
-              {categoryLabel(c.category, "en")} · {c.branches?.name_en ?? "—"}
-            </div>
-            {snippet(c)}
-            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-              {badges(c)}
-              <span className="ms-auto text-xs text-slate-400">{shortDate(c.created_at)}</span>
-            </div>
-          </AppLink>
+          <li key={c.id}>
+            <AppLink href={`/admin/cases/${c.id}`} className={`case-item ${dim(c.status)}`}>
+              <span className="ci-ref ref tabular text-clinic-700">{c.ref}</span>
+              <span className="ci-status"><StatusPill status={c.status} /></span>
+              <span className="ci-who">
+                <span className="block text-slate-800" dir="auto">{c.patient_name}</span>
+                <span className="tabular hidden text-xs text-slate-500 lg:block">{c.mobile}</span>
+              </span>
+              <span className="ci-branch text-slate-600">{c.branches?.name_en ?? "—"}</span>
+              <div className="ci-about text-slate-600">
+                {categoryLabel(c.category, "en")}
+                <span className="xl:hidden"> · {c.branches?.name_en ?? "—"}</span>
+                {snippet(c)}
+              </div>
+              <div className="ci-tags">{badges(c)}</div>
+              <span className="ci-date text-xs text-slate-500">{shortDate(c.created_at)}</span>
+            </AppLink>
+          </li>
         ))}
-      </div>
-
-      {/* Desktop: table */}
-      <div className="card hidden overflow-hidden lg:block">
-        <table className="w-full text-sm">
-          <thead className="bg-slate-50 text-xs uppercase tracking-label text-slate-500">
-            <tr>
-              {["Reference", "Patient", "Branch", "Topic", "Status", "Created"].map((h) => (
-                <th key={h} className="px-4 py-3 text-start font-normal">{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200">
-            {rows.map((c) => (
-              <tr key={c.id} className={`case-row ${dim(c.status)}`}>
-                <td className="px-4 py-3 align-top">
-                  <AppLink href={`/admin/cases/${c.id}`} className="case-link ref tabular text-clinic-700">
-                    {c.ref}
-                  </AppLink>
-                </td>
-                <td className="px-4 py-3 align-top">
-                  <div className="text-slate-800" dir="auto">{c.patient_name}</div>
-                  <div className="tabular text-xs text-slate-500">{c.mobile}</div>
-                </td>
-                <td className="px-4 py-3 align-top text-slate-600">{c.branches?.name_en ?? "—"}</td>
-                <td className="px-4 py-3 align-top text-slate-600">
-                  {categoryLabel(c.category, "en")}
-                  {snippet(c)}
-                  <div className="mt-1.5 flex flex-wrap gap-1">{badges(c)}</div>
-                </td>
-                <td className="px-4 py-3 align-top"><StatusPill status={c.status} /></td>
-                <td className="px-4 py-3 align-top text-xs text-slate-500">{shortDate(c.created_at)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </>
+      </ul>
+    </div>
   );
 }

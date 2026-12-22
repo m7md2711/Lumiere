@@ -1,8 +1,10 @@
 "use client";
 
+import Credit from "@/components/Credit";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, use, useEffect, useRef, useState, useTransition } from "react";
 import AppLink from "@/components/AppLink";
+import { useNavBusy } from "@/components/nav-progress";
 import ThemeToggle from "@/components/ThemeToggle";
 import { LogoMark } from "@/components/Logo";
 import {
@@ -66,7 +68,7 @@ export default function Shell({
   role: Role;
   name: string;
   roleLabel: string;
-  counts: Counts;
+  counts: Promise<Counts>;
   collapsedInitially: boolean;
   signOut: () => Promise<void>;
   children: React.ReactNode;
@@ -83,7 +85,6 @@ export default function Shell({
     .map((g) => ({ ...g, items: g.items.filter((i) => i.roles.includes(role)) }))
     .filter((g) => g.items.length);
 
-  const attention = role === "accountant" ? counts.refunds : role === "admin" || role === "viewer" ? counts.overdue + counts.review + counts.followDue + counts.refunds : counts.overdue + counts.followDue;
   const initials = name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase() || "LC";
 
   function toggleCollapse() {
@@ -104,7 +105,6 @@ export default function Shell({
           <ul className="space-y-0.5">
             {g.items.map((it) => {
               const on = isActive(it.href);
-              const n = it.badge ? it.badge(counts) : 0;
               return (
                 <li key={it.href}>
                   <AppLink
@@ -121,15 +121,13 @@ export default function Shell({
                     {on ? <span className="absolute -left-3 top-2 bottom-2 w-1 rounded-r-full bg-clinic-600" aria-hidden /> : null}
                     <it.Icon className={`h-[18px] w-[18px] shrink-0 ${on ? "text-clinic-600" : ""}`} />
                     {!compact ? <span className="flex-1 truncate">{it.label}</span> : null}
-                    {n > 0 ? (
-                      <span
-                        className={[
-                          "tabular inline-flex min-w-[20px] items-center justify-center rounded-full bg-clinic-600 px-1.5 text-[11px] text-ink",
-                          compact ? "absolute -right-0.5 -top-0.5 h-4 min-w-[16px] text-[9px]" : "h-5",
-                        ].join(" ")}
-                      >
-                        {n > 99 ? "99+" : n}
-                      </span>
+                    {it.badge ? (
+                      <Badge
+                        counts={counts} of={it.badge}
+                        className={`bg-clinic-600 px-1.5 text-[11px] text-ink ${
+                          compact ? "absolute -right-0.5 -top-0.5 h-4 min-w-[16px] text-[9px]" : "h-5 min-w-[20px]"
+                        }`}
+                      />
                     ) : null}
                   </AppLink>
                 </li>
@@ -153,7 +151,7 @@ export default function Shell({
     <AppLink
       href="/admin/new-case"
       title={compact ? "Raise a complaint" : undefined}
-      className={`btn btn-primary w-full ${compact ? "px-0" : ""}`}
+      className={`btn btn-primary w-full whitespace-nowrap ${compact ? "px-0" : "px-3 tracking-[0.1em]"}`}
     >
       <IconPlus className="h-4 w-4" />
       {!compact ? "Raise a complaint" : null}
@@ -204,13 +202,15 @@ export default function Shell({
           name={name}
           roleLabel={roleLabel}
           initials={initials}
-          attention={attention}
+          counts={counts}
+          attention={(c) => attentionFor(role, c)}
           signOut={signOut}
           onMenu={() => setDrawer(true)}
           home={homeFor(role)}
           canSearch={role !== "accountant"}
         />
         <main className="mx-auto max-w-7xl px-4 py-5 lg:px-6 lg:py-6">{children}</main>
+        <Credit className="px-4 pb-6 pt-4" />
       </div>
 
       {/* ------------------------------------------------- mobile drawer */}
@@ -238,15 +238,43 @@ export default function Shell({
   );
 }
 
+function attentionFor(role: Role, c: Counts): number {
+  if (role === "accountant") return c.refunds;
+  const mine = c.overdue + c.followDue;
+  return role === "admin" || role === "viewer" ? mine + c.review + c.refunds : mine;
+}
+
+/** A count that appears when it is ready, without holding up the page. */
+function Badge(props: { counts: Promise<Counts>; of: (c: Counts) => number; className: string }) {
+  return (
+    <Suspense fallback={null}>
+      <BadgeNumber {...props} />
+    </Suspense>
+  );
+}
+
+function BadgeNumber({ counts, of, className }: { counts: Promise<Counts>; of: (c: Counts) => number; className: string }) {
+  const n = of(use(counts));
+  if (n <= 0) return null;
+  return (
+    <span className={`tabular inline-flex items-center justify-center rounded-full ${className}`}>
+      {n > 99 ? "99+" : n}
+    </span>
+  );
+}
+
 function TopBar({
-  name, roleLabel, initials, attention, signOut, onMenu, home, canSearch,
+  name, roleLabel, initials, counts, attention, signOut, onMenu, home, canSearch,
 }: {
-  name: string; roleLabel: string; initials: string; attention: number;
+  name: string; roleLabel: string; initials: string;
+  counts: Promise<Counts>; attention: (c: Counts) => number;
   signOut: () => Promise<void>; onMenu: () => void; home: string; canSearch: boolean;
 }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState("");
+  const [searching, startSearch] = useTransition();
+  useNavBusy(searching);
 
   // ⌘K / Ctrl-K puts the cursor in the search box from anywhere.
   useEffect(() => {
@@ -275,7 +303,7 @@ function TopBar({
           onSubmit={(e) => {
             e.preventDefault();
             const v = q.trim();
-            router.push(v ? `/admin/cases?q=${encodeURIComponent(v)}` : "/admin/cases");
+            startSearch(() => router.push(v ? `/admin/cases?q=${encodeURIComponent(v)}` : "/admin/cases"));
           }}
         >
           <label className="flex max-w-xl items-center gap-2.5 rounded-full border border-slate-200 bg-slate-100 px-4 py-2 text-sm text-slate-500 focus-within:border-clinic-600">
@@ -295,13 +323,13 @@ function TopBar({
 
         <div className="ms-auto flex items-center gap-2 sm:gap-3">
           <ThemeToggle compact />
-          <AppLink href={home} className="relative rounded-full border border-slate-200 bg-slate-100 p-2 text-slate-600 hover:text-slate-900" aria-label={`${attention} items need attention`}>
+          <AppLink href={home} className="relative rounded-full border border-slate-200 bg-slate-100 p-2 text-slate-600 hover:text-slate-900" title="Needs attention">
             <IconBell className="h-[18px] w-[18px]" />
-            {attention > 0 ? (
-              <span className="tabular absolute -right-1 -top-1 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-clinic-600 px-1 text-[10px] text-ink">
-                {attention > 99 ? "99+" : attention}
-              </span>
-            ) : null}
+            <span className="sr-only">Needs attention:</span>
+            <Badge
+              counts={counts} of={attention}
+              className="absolute -right-1 -top-1 h-5 min-w-[20px] bg-clinic-600 px-1 text-[10px] text-ink"
+            />
           </AppLink>
           <div className="hidden items-center gap-2.5 sm:flex">
             <span className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-clinic-300 bg-clinic-50 text-xs tracking-wider text-clinic-700">
@@ -327,30 +355,30 @@ function MobileBar({
   role, counts, isActive, onMore,
 }: {
   role: Role;
-  counts: Counts;
+  counts: Promise<Counts>;
   isActive: (href: string) => boolean;
   onMore: () => void;
 }) {
-  const items =
+  const items: { href: string; label: string; Icon: typeof IconChart; n?: (c: Counts) => number }[] =
     role === "call_center"
       ? [
-          { href: "/admin/logged", label: "My cases", Icon: IconChat, n: 0 },
-          { href: "/admin/new-case", label: "Raise", Icon: IconPlus, n: 0 },
+          { href: "/admin/logged", label: "My cases", Icon: IconChat },
+          { href: "/admin/new-case", label: "Raise", Icon: IconPlus },
         ]
       : role === "accountant"
-      ? [{ href: "/admin/refunds", label: "Refunds", Icon: IconReceipt, n: counts.refunds }]
+      ? [{ href: "/admin/refunds", label: "Refunds", Icon: IconReceipt, n: (c) => c.refunds }]
       : role === "viewer"
       ? [
-          { href: "/admin/dashboard", label: "Dashboard", Icon: IconChart, n: 0 },
-          { href: "/admin/cases", label: "Cases", Icon: IconList, n: counts.open },
-          { href: "/admin/analysis", label: "Analysis", Icon: IconAnalysis, n: 0 },
-          { href: "/admin/follow-up", label: "Follow-up", Icon: IconCalendar, n: counts.followDue },
+          { href: "/admin/dashboard", label: "Dashboard", Icon: IconChart },
+          { href: "/admin/cases", label: "Cases", Icon: IconList, n: (c) => c.open },
+          { href: "/admin/analysis", label: "Analysis", Icon: IconAnalysis },
+          { href: "/admin/follow-up", label: "Follow-up", Icon: IconCalendar, n: (c) => c.followDue },
         ]
       : [
-          { href: "/admin/dashboard", label: "Dashboard", Icon: IconChart, n: 0 },
-          { href: "/admin/cases", label: "Cases", Icon: IconList, n: counts.open },
-          { href: "/admin/new-case", label: "Raise", Icon: IconPlus, n: 0 },
-          { href: "/admin/follow-up", label: "Follow-up", Icon: IconCalendar, n: counts.followDue },
+          { href: "/admin/dashboard", label: "Dashboard", Icon: IconChart },
+          { href: "/admin/cases", label: "Cases", Icon: IconList, n: (c) => c.open },
+          { href: "/admin/new-case", label: "Raise", Icon: IconPlus },
+          { href: "/admin/follow-up", label: "Follow-up", Icon: IconCalendar, n: (c) => c.followDue },
         ];
 
   return (
@@ -363,10 +391,11 @@ function MobileBar({
                      className={`relative flex flex-col items-center gap-1 py-2.5 text-[10px] uppercase tracking-wider ${on ? "text-clinic-700" : "text-slate-500"}`}>
               <it.Icon className="h-[22px] w-[22px]" />
               {it.label}
-              {it.n > 0 ? (
-                <span className="tabular absolute right-[calc(50%-20px)] top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-clinic-600 px-1 text-[9px] text-ink">
-                  {it.n > 99 ? "99+" : it.n}
-                </span>
+              {it.n ? (
+                <Badge
+                  counts={counts} of={it.n}
+                  className="absolute right-[calc(50%-20px)] top-1 h-4 min-w-[16px] bg-clinic-600 px-1 text-[9px] text-ink"
+                />
               ) : null}
             </AppLink>
           );

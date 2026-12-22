@@ -2,7 +2,7 @@ import AppLink from "@/components/AppLink";
 import { currentSession } from "@/lib/auth";
 import { listCasesScoped } from "@/lib/scope";
 import { followUpsFor, dueLabel } from "@/lib/followup";
-import { relatedOpenCases } from "@/lib/cases";
+import { openCasesByMobile } from "@/lib/cases";
 import { categoryLabel } from "@/lib/i18n";
 import { sourceOf, sourceShort } from "@/lib/sources";
 import { StatusPill, shortDate } from "@/components/Pills";
@@ -20,11 +20,11 @@ export default async function FollowUpPage() {
   if (!session) return null;
 
   const cases = await listCasesScoped({ status: "follow_up" }, 500);
-  const [recs, relatedLists] = await Promise.all([
+  const [recs, byMobile] = await Promise.all([
     cases.length ? followUpsFor(cases.map((c) => c.id)) : Promise.resolve({} as Record<string, never>),
-    Promise.all(cases.map((c) => relatedOpenCases(c.mobile, c.id))),
+    openCasesByMobile(cases.map((c) => c.mobile)),
   ]);
-  const relatedOf = Object.fromEntries(cases.map((c, i) => [c.id, relatedLists[i]]));
+  const relatedOf = Object.fromEntries(cases.map((c) => [c.id, (byMobile[c.mobile] ?? []).filter((r) => r.id !== c.id)]));
 
   const withDates = cases
     .map((c) => ({ c, rec: recs[c.id] }))

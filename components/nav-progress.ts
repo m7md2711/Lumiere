@@ -1,3 +1,7 @@
+"use client";
+
+import { useEffect } from "react";
+
 /**
  * A tiny store counting navigations in flight. A counter rather than a boolean
  * because two links can be pending at once — a fast double tap, or a prefetch
@@ -29,4 +33,15 @@ export function subscribeNav(fn: () => void): () => void {
   return () => {
     listeners.delete(fn);
   };
+}
+
+/** Shows the bar for as long as `busy` is true. */
+export function useNavBusy(busy: boolean): void {
+  // Symmetric by construction: the cleanup runs when it clears or the
+  // component unmounts, so the counter cannot drift.
+  useEffect(() => {
+    if (!busy) return;
+    startNav();
+    return endNav;
+  }, [busy]);
 }

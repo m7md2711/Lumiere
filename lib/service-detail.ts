@@ -1,3 +1,4 @@
+import { inChunks, type SettingRow } from "./fetch-all";
 import { db } from "./supabase";
 import { SERVICE_CONCERN, normalizeCategory } from "./types";
 
@@ -65,17 +66,16 @@ export async function serviceDetailsFor(caseIds: string[]): Promise<Record<strin
   if (caseIds.length === 0) return {};
   const out: Record<string, ServiceDetail> = {};
 
-  // Chunked: a long "in" list is slower than a few round trips.
-  for (let i = 0; i < caseIds.length; i += 200) {
-    const slice = caseIds.slice(i, i + 200);
-    const { data } = await db()
-      .from("app_settings").select("key, value").in("key", slice.map(key));
-    for (const r of (data ?? []) as { key: string; value: string }[]) {
-      try {
-        out[r.key.replace(PREFIX, "")] = parse(r.value);
-      } catch {
-        /* skip a malformed row */
-      }
+  const rows = await inChunks(caseIds, 100, async (part) => {
+    const { data, error } = await db().from("app_settings").select("key, value").in("key", part.map(key));
+    if (error) throw error;
+    return (data ?? []) as SettingRow[];
+  });
+  for (const r of rows) {
+    try {
+      out[r.key.replace(PREFIX, "")] = parse(r.value);
+    } catch {
+      /* skip a malformed row */
     }
   }
   return out;

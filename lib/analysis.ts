@@ -1,6 +1,7 @@
 import { db } from "./supabase";
 import { getBranches } from "./cases";
-import { computeSummary, type Kpi } from "./metrics";
+import { fetchAll } from "./fetch-all";
+import { loadFacts, summarise, type Kpi } from "./metrics";
 import { serviceTallies, type Tally } from "./service-detail";
 import { categoryLabel, priorityLabel } from "./i18n";
 import { CATEGORIES, PRIORITIES, asksServiceDetail, normalizeCategory } from "./types";
@@ -9,7 +10,7 @@ import { clinicMonthStart } from "./time";
 /**
  * The analysis page: comparisons and patterns the dashboard has no room for.
  *
- * The branch league table is built from computeSummary, one branch at a time,
+ * The branch league table is built with the same summary as the dashboard,
  * so a branch's score here is exactly the score its own dashboard shows. The
  * patterns below it (months, topics, hours, repeat patients) come from one read
  * of the last twelve months of cases.
@@ -86,30 +87,29 @@ export async function computeAnalysis(opts: { days: number; branchId?: string | 
   for (let i = 0; i < 11; i++) firstMonth.setTime(clinicMonthStart(new Date(firstMonth.getTime() - DAY)).getTime());
   const since = new Date(Math.min(firstMonth.getTime(), from.getTime()));
 
-  const branches = (await getBranches()).filter((b) => b.is_active);
-  const nameOf = new Map(branches.map((b) => [b.id, b.name_en]));
-
-  let q = db()
-    .from("cases")
-    .select("id, branch_id, category, status, priority, created_at, closed_at, closure_reason, mobile, patient_name")
-    .gte("created_at", since.toISOString())
-    .order("created_at", { ascending: false })
-    .limit(10000);
-  if (branchId) q = q.eq("branch_id", branchId);
-
-  const [clinicSummary, perBranch, casesRes] = await Promise.all([
-    computeSummary({ days }),
-    Promise.all(branches.map((b) => computeSummary({ branchId: b.id, days }))),
-    q,
+  // Everything is read once, clinic-wide, and then summarised branch by
+  // branch. Reading it again for each branch made this the slowest page.
+  const [allBranches, facts, all] = await Promise.all([
+    getBranches(),
+    loadFacts({ days }),
+    fetchAll<Row>((lo, hi) => {
+      let q = db()
+        .from("cases")
+        .select("id, branch_id, category, status, priority, created_at, closed_at, closure_reason, mobile, patient_name", { count: "exact" })
+        .gte("created_at", since.toISOString());
+      if (branchId) q = q.eq("branch_id", branchId);
+      return q.order("created_at", { ascending: false }).order("id").range(lo, hi);
+    }),
   ]);
-  if (casesRes.error) throw casesRes.error;
-  const all = (casesRes.data ?? []) as Row[];
+  const branches = allBranches.filter((b) => b.is_active);
+  const nameOf = new Map(branches.map((b) => [b.id, b.name_en]));
+  const clinicSummary = summarise(facts, null);
   const inPeriod = all.filter((r) => new Date(r.created_at) >= from);
 
   // ------------------------------------------------------------- league
   const league: LeagueRow[] = branches
-    .map((b, i) => {
-      const s = perBranch[i];
+    .map((b) => {
+      const s = summarise(facts, b.id);
       return {
         branchId: b.id,
         code: b.code,

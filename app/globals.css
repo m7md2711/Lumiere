@@ -315,10 +315,11 @@
 @layer utilities {
   /* Content arriving: a short rise, from a visible resting state. */
   @keyframes lsc-rise {
-    from { opacity: 0; transform: translateY(10px); }
+    from { opacity: .4; transform: translateY(4px); }
     to   { opacity: 1; transform: none; }
   }
-  .rise { animation: lsc-rise .55s cubic-bezier(.22,.8,.3,1) calc(var(--i, 0) * 70ms) both; }
+  /* Short, and never fully hidden: a page that is ready should look ready. */
+  .rise { animation: lsc-rise .22s cubic-bezier(.22,.8,.3,1) both; }
 
   @keyframes lsc-pulse {
     0%, 100% { opacity: 1; }
@@ -357,18 +358,18 @@
   .roll-strip {
     display: flex; flex-direction: column;
     transform: translateY(calc(var(--d) * -1em));
-    animation: lsc-roll 1.15s cubic-bezier(.16,.84,.24,1) var(--delay, 0ms) both;
+    animation: lsc-roll .5s cubic-bezier(.16,.84,.24,1) both;
   }
   .roll-strip > span { display: block; height: 1em; line-height: 1; }
   .roll-static { line-height: 1; user-select: none; }
 
-  .viz-sweep { animation: lsc-sweep 1.3s cubic-bezier(.22,.8,.24,1) var(--delay, 120ms) both; }
-  .viz-seg   { animation: lsc-seg .9s cubic-bezier(.22,.8,.24,1) var(--delay, 150ms) both; }
-  .viz-draw  { animation: lsc-draw 1.4s cubic-bezier(.4,.1,.2,1) .25s both; }
-  .viz-fade  { animation: lsc-fade .9s ease .7s both; }
-  .viz-pop   { animation: lsc-pop .4s cubic-bezier(.3,1.6,.5,1) 1.55s both; transform-box: fill-box; transform-origin: center; }
-  .viz-grow  { animation: lsc-grow 1s cubic-bezier(.22,.8,.24,1) var(--delay, 200ms) both; transform-origin: left; }
-  .viz-rise  { animation: lsc-rise-bar .9s cubic-bezier(.22,.8,.24,1) var(--delay, 150ms) both; transform-origin: bottom; }
+  .viz-sweep { animation: lsc-sweep .6s cubic-bezier(.22,.8,.24,1) both; }
+  .viz-seg   { animation: lsc-seg .5s cubic-bezier(.22,.8,.24,1) both; }
+  .viz-draw  { animation: lsc-draw .6s cubic-bezier(.4,.1,.2,1) both; }
+  .viz-fade  { animation: lsc-fade .3s ease .2s both; }
+  .viz-pop   { animation: lsc-pop .4s cubic-bezier(.3,1.6,.5,1) .5s both; transform-box: fill-box; transform-origin: center; }
+  .viz-grow  { animation: lsc-grow .5s cubic-bezier(.22,.8,.24,1) both; transform-origin: left; }
+  .viz-rise  { animation: lsc-rise-bar .5s cubic-bezier(.22,.8,.24,1) both; transform-origin: bottom; }
 
 
   .lift { transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
@@ -411,20 +412,65 @@
    reference.
    ------------------------------------------------------------------- */
 @layer components {
-  .case-row {
-    position: relative;
-    transition: background-color .25s ease, box-shadow .25s ease;
-  }
-  .case-row:hover {
-    background-image: linear-gradient(90deg, rgb(var(--c-600) / .16), rgb(var(--c-600) / .04) 55%, transparent);
-    box-shadow: inset 3px 0 0 rgb(var(--c-600));
-  }
-  .case-row .ref { transition: color .2s ease; }
-  .case-row:hover .ref,
-  .case-card:hover .ref { color: rgb(var(--c-800)); }
+  .case-card:hover .ref,
+  .case-item:hover .ref { color: rgb(var(--c-800)); }
+  .case-item .ref { transition: color .2s ease; }
 
-  /* Stretches a row's link over the whole row. */
-  .case-link::after { content: ""; position: absolute; inset: 0; }
+  /* Phones: each case is a card. */
+  .case-list { @apply space-y-3; }
+  .case-list li + li { @apply mt-3; }
+  .case-head { display: none; }
+  .case-item {
+    @apply grid items-start gap-x-3 gap-y-1.5 rounded-2xl border border-slate-200 bg-slate-100 p-4 text-sm shadow-gold;
+    grid-template: "ref status" auto "who who" auto "about about" auto "tags date" auto / minmax(0, 1fr) auto;
+    transition: border-color .2s ease, background-color .2s ease, box-shadow .2s ease;
+    /* Rows off the screen are not drawn until they are scrolled to. */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 150px;
+  }
+  .case-item:hover, .case-item:focus-visible { @apply border-clinic-600; }
+  .ci-ref { grid-area: ref; }
+  .ci-status { grid-area: status; }
+  .ci-who { grid-area: who; }
+  .ci-branch { display: none; }
+  .ci-about { grid-area: about; @apply text-xs; }
+  .ci-tags { grid-area: tags; @apply mt-1 flex flex-wrap items-center gap-1.5; }
+  .ci-date { grid-area: date; @apply self-end; }
+
+  /* Desktop: the same cases as rows under one heading. */
+  @media (min-width: 1024px) {
+    .case-list { @apply space-y-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-gold; }
+    .case-list li + li { @apply mt-0 border-t border-slate-200; }
+    .case-head, .case-item {
+      display: grid;
+      grid-template-columns: 9.5rem minmax(0, 1fr) minmax(0, 1.7fr) 8rem 5.75rem;
+      column-gap: .9rem;
+    }
+    .case-head { @apply border-b border-slate-200 bg-slate-50 px-4 py-3 text-xs uppercase tracking-wider text-slate-500; }
+    .case-head > :nth-child(3) { display: none; }
+    .case-item {
+      @apply rounded-none border-0 bg-transparent px-4 py-3 shadow-none;
+      grid-template-areas: "ref who about status date" "ref who tags status date";
+      contain-intrinsic-size: auto 74px;
+    }
+    .case-item:hover, .case-item:focus-visible {
+      background-image: linear-gradient(90deg, rgb(var(--c-600) / .16), rgb(var(--c-600) / .04) 55%, transparent);
+      box-shadow: inset 3px 0 0 rgb(var(--c-600));
+    }
+    .ci-about { @apply text-sm; }
+    .ci-date { @apply self-start; }
+  }
+
+  /* With room to spare, the branch gets a column of its own. */
+  @media (min-width: 1280px) {
+    .case-head, .case-item {
+      grid-template-columns: 10.5rem minmax(0, 1.1fr) minmax(0, .8fr) minmax(0, 1.8fr) 8.5rem 6.5rem;
+      column-gap: 1rem;
+    }
+    .case-head > :nth-child(3) { display: inline; }
+    .case-item { grid-template-areas: "ref who branch about status date" "ref who branch tags status date"; }
+    .ci-branch { grid-area: branch; display: block; }
+  }
 
   .case-card {
     position: relative;
